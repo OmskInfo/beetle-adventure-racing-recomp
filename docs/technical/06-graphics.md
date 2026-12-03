@@ -494,15 +494,26 @@ On macOS (`macos-port` branch) `cmake/macos-rt64-patches.cmake` compiles **build
 literal text replacements, so `lib/rt64` itself stays unmodified. Each replacement must find its
 original text or configuration fails with the patch's number. All 21 plume patches carried over
 from Tetrisphere matched this RT64 unchanged on 2026-12-03 (dry run of the CMake string replacement
-against `lib/rt64`), as did patches 22 and 23 below.
+against `lib/rt64`), as did patches 22-28 below.
 
-Patches 22 and 23 were found on this game. `MetalShader` stores `functionName` and `debugName` from
+Patches 22-28 were found on this game. `MetalShader` stores `functionName` and `debugName` from
 `NS::String::string()`, which returns an autoreleased string the caller does not own, yet
 `~MetalShader()` and `setName()` release them. On the first macOS run, quitting crashed with SIGBUS in
 `objc_autoreleasePoolPop` under `_pthread_exit` on the **RT64 Workload** thread: `Application::end()`
 had freed the shader strings, and the thread's autorelease pool released them again as the thread
-exited. The patches retain both strings so the existing releases are balanced. Not yet re-run on
-the Mac at the time of writing.
+exited. The patches retain both strings so the existing releases are balanced.
+
+**Negative result:** with 22 and 23 in, quit still crashed in the same place (SIGSEGV in `objc_release`
+under the Workload thread's pool teardown, at a different address). So the strings were not the only
+over-release. An audit of every `->release()` in `plume_metal.cpp` against where its object came from
+found five more objects that come back autoreleased and are released without a retain: the command
+buffer from `MetalCommandList::begin()` (`commandBufferWithUnretainedReferences`, released in `commit()`),
+the blit and texture-resolve encoders, the descriptor from `TextureDescriptor::textureBufferDescriptor()`,
+and a device picked by preferred name from `CopyAllDevices()`. Patches 24-28 retain or stop releasing
+them. The first three are created every frame on the Workload thread, which has no autorelease pool that
+drains during play, so each freed object stayed in that pool until the thread exited. That explains why
+the crash only appeared at quit. The plume render and compute encoders already retained right after
+creation, so the retains follow plume's own pattern. Not yet re-run on the Mac at the time of writing.
 
 Patches 1-21 were found and measured on the Tetrisphere recomp on an Intel Mac (Iris Plus, macOS 11),
 not on this game. In short:

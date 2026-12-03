@@ -148,7 +148,40 @@ set(PLUME_PATCH_OLD_23
     "debugName = NS::String::string(name.c_str(), NS::UTF8StringEncoding);")
 set(PLUME_PATCH_NEW_23
     "debugName = NS::String::string(name.c_str(), NS::UTF8StringEncoding)->retain();")
-foreach(PLUME_PATCH_INDEX 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23)
+# 24-26. Same over-release, found from the second macOS quit crash (SIGSEGV in objc_release under
+# the RT64 Workload thread's autorelease-pool teardown, after 22-23 were in). These objects are
+# created every frame on that thread by methods that return them autoreleased, and plume releases
+# them without retaining them first: the command buffer from begin() (released in commit()), and the
+# blit and texture-resolve encoders (released in endActiveBlitEncoder() and
+# endActiveResolveTextureComputeEncoder()). The thread has no autorelease pool that drains during
+# play, so each freed object stayed in its pool until the thread exited at quit. plume's render and
+# compute encoders already retain right after creation; these now do the same.
+set(PLUME_PATCH_OLD_24
+    "mtl = queue->mtl->commandBufferWithUnretainedReferences();")
+set(PLUME_PATCH_NEW_24
+    "mtl = queue->mtl->commandBufferWithUnretainedReferences()->retain();")
+set(PLUME_PATCH_OLD_25
+    "activeBlitEncoder = mtl->blitCommandEncoder(device->sharedBlitDescriptor);")
+set(PLUME_PATCH_NEW_25
+    "activeBlitEncoder = mtl->blitCommandEncoder(device->sharedBlitDescriptor)->retain();")
+set(PLUME_PATCH_OLD_26
+    "activeResolveComputeEncoder = mtl->computeCommandEncoder(MTL::DispatchTypeConcurrent);")
+set(PLUME_PATCH_NEW_26
+    "activeResolveComputeEncoder = mtl->computeCommandEncoder(MTL::DispatchTypeConcurrent)->retain();")
+# 27. Same kind: MTL::TextureDescriptor::textureBufferDescriptor() is a class factory and returns an
+# autoreleased descriptor, which MetalBufferFormattedView's constructor then released. Drop that
+# release; the autorelease pool frees the descriptor.
+set(PLUME_PATCH_OLD_27
+    "this->texture = buffer->mtl->newTexture(descriptor, 0, bytesPerRow);\n\n        descriptor->release();")
+set(PLUME_PATCH_NEW_27
+    "this->texture = buffer->mtl->newTexture(descriptor, 0, bytesPerRow);")
+# 28. Same kind: a device picked by preferred name comes from the CopyAllDevices() array, which owns it,
+# but ~MetalDevice() releases mtl. Retain it like the CreateSystemDefaultDevice() path, which is owned.
+set(PLUME_PATCH_OLD_28
+    "preferredDevice = device;")
+set(PLUME_PATCH_NEW_28
+    "preferredDevice = device->retain();")
+foreach(PLUME_PATCH_INDEX 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28)
     string(FIND "${PLUME_METAL_SOURCE}" "${PLUME_PATCH_OLD_${PLUME_PATCH_INDEX}}" PLUME_PATCH_AT)
     if(PLUME_PATCH_AT EQUAL -1)
         message(FATAL_ERROR "plume_metal.cpp no longer matches macOS compatibility patch ${PLUME_PATCH_INDEX}")
