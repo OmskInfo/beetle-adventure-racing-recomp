@@ -64,6 +64,16 @@ clear-only pass every frame (no UI is drawn during a race), resolves it and blen
 game. A clear that never lands would give exactly a garbage overlay. Next measurements: MSAA None;
 resizing in the launcher before a game starts; `PLUME_NO_EMPTY_CLEAR_WORKAROUND=1` with a resize.
 
+**Measured:** with the graphics setting MSAA **None**, resizing stays clean. With **4x**, resizing
+corrupts the launcher menu before any game starts (an image and bands of the menu turn to stripes).
+Correction to the suspect above: the UI renderer does not follow the MSAA setting. It always uses 8x
+when the device supports it, so it was multisampling in the clean run too. The game renderer's MSAA
+setting is therefore what decides it, even on the launcher screen. Not yet separated: whether the UI's
+own 8x MSAA is also needed for the corruption. `RECOMPUI_NO_MSAA=1` (added to `ui_renderer.cpp` for
+this) turns only the UI's MSAA off. Also noted, unproven: plume's full-texture MSAA resolve is a render
+pass with no draws (load, then resolve on store), the kind of pass the Intel driver already mishandled
+for clears. Workaround meanwhile: MSAA None.
+
 ---
 
 ## RESOLVED -- the boot splash was half widescreen, half 4:3

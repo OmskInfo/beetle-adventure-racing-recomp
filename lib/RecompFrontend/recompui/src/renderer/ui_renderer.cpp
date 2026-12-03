@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 
+#include <cstdlib>
 #include <fstream>
 #include <filesystem>
 
@@ -163,7 +164,11 @@ public:
 
         // Enable 4X MSAA if supported by the device.
         const plume::RenderSampleCounts desired_sample_count = plume::RenderSampleCount::COUNT_8;
-        if (device_->getSampleCountsSupported(SwapChainFormat) & desired_sample_count) {
+        // RECOMPUI_NO_MSAA=1 draws the UI without MSAA (Beetle macOS port, diagnostic): the window
+        // resize corruption on an Intel Mac depends on MSAA, and this separates the UI's own MSAA
+        // from the game renderer's (docs/KNOWN_ISSUES.md).
+        const bool ui_msaa_disabled = std::getenv("RECOMPUI_NO_MSAA") != nullptr;
+        if (!ui_msaa_disabled && (device_->getSampleCountsSupported(SwapChainFormat) & desired_sample_count)) {
             multisampling_.sampleCount = desired_sample_count;
         }
 
