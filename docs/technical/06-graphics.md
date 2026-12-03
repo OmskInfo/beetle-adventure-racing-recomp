@@ -487,6 +487,69 @@ Negative, and worth keeping so nobody pays for them again:
 * Stretching every rectangle at least N % of the framebuffer width did nothing — BAR's backdrop
   strips (`320×3`, `320×6`, `160×6`, `160×12`) are not the sky.
 
+## macOS: Metal fixes carried over from the Tetrisphere port
+
+On macOS (`macos-port` branch) `cmake/macos-rt64-patches.cmake` compiles **build-tree copies** of
+`lib/rt64/src/contrib/plume/plume_metal.cpp` and `lib/rt64/src/render/rt64_raster_shader.cpp` with
+literal text replacements, so `lib/rt64` itself stays unmodified. Each replacement must find its
+original text or configuration fails with the patch's number. All 21 plume patches carried over
+from Tetrisphere matched this RT64 unchanged on 2026-12-03 (dry run of the CMake string replacement
+against `lib/rt64`), as did patches 22-30 below.
+
+Patches 22-30 were found on this game. `MetalShader` stores `functionName` and `debugName` from
+`NS::String::string()`, which returns an autoreleased string the caller does not own, yet
+`~MetalShader()` and `setName()` release them. On the first macOS run, quitting crashed with SIGBUS in
+`objc_autoreleasePoolPop` under `_pthread_exit` on the **RT64 Workload** thread: `Application::end()`
+had freed the shader strings, and the thread's autorelease pool released them again as the thread
+exited. The patches retain both strings so the existing releases are balanced.
+
+**Negative result:** with 22 and 23 in, quit still crashed in the same place (SIGSEGV in `objc_release`
+under the Workload thread's pool teardown, at a different address). So the strings were not the only
+over-release. An audit of every `->release()` in `plume_metal.cpp` against where its object came from
+found five more objects that come back autoreleased and are released without a retain: the command
+buffer from `MetalCommandList::begin()` (`commandBufferWithUnretainedReferences`, released in `commit()`),
+the blit and texture-resolve encoders, the descriptor from `TextureDescriptor::textureBufferDescriptor()`,
+and a device picked by preferred name from `CopyAllDevices()`. Patches 24-28 retain or stop releasing
+them. The first three are created every frame on the Workload thread, which has no autorelease pool that
+drains during play, so each freed object stayed in that pool until the thread exited. That explains why
+the crash only appeared at quit. The plume render and compute encoders already retained right after
+creation, so the retains follow plume's own pattern. Not yet re-run on the Mac at the time of writing.
+
+**Patches 29-30, descriptor updates after a resize.** With Tier 2 off (patch 1; macOS 11 here), plume
+writes descriptors through `MTL::ArgumentEncoder`, and every descriptor set of one layout shares that
+layout's encoder. An argument encoder writes into the buffer last passed to `setArgumentBuffer`, which
+plume called only in `MetalDescriptorSet`'s constructor. RT64 and the launcher UI create their sets at
+startup and only rewrite them when window-sized textures are recreated, so the bug stayed hidden until a
+resize. Then each update went into the most recently created set, and the set it was meant for kept the
+freed texture. Measured on the Mac: after any window resize, including dragging the corner in windowed
+mode, the race picture, HUD and menus showed noise and blocks of recycled memory that never cleared, and
+fullscreen started clean only on a fresh launch. Patch 29 points the encoder at the set's own buffer
+before every write and patch 30 does the same in the constructor, both under one lock
+(`plumeArgumentEncoderMutex`, `include/macos/plume_depth_debug.h`), since sets are written from more than
+one thread. Tier 2 writes the buffer directly, so upstream on Apple Silicon (macOS 13+) never takes this
+path. Not yet re-run on the Mac at the time of writing.
+
+Patches 1-21 were found and measured on the Tetrisphere recomp on an Intel Mac (Iris Plus, macOS 11),
+not on this game. In short:
+
+* Argument-buffer Tier 2 only on macOS 13+ (it calls `gpuResourceID`); timestamp results read
+  without `mutableBytes`.
+* After a partial clear, the encoder's cached pipeline, depth state, bias, viewports and scissors are
+  forgotten, so the next draw rebinds them; without this, draws ran with no depth test.
+* Pipelines without depth bias get zeroed bias fields instead of uninitialized ones.
+* **Intel drivers stored no depth** for draws whose fragment shader has a second colour output and a
+  `discard` unless blending reads that output. 3D pipelines now always blend through it
+  (`SRC1_ALPHA` / `INV_SRC1_ALPHA` with the output at 1 when not alpha blending, which leaves colour
+  unchanged). `RT64_NO_DUAL_SOURCE_WORKAROUND=1` turns it off.
+* **Intel drivers skipped clear-only render passes**, leaving stale memory in the fullscreen bars;
+  clears are now done with a full-size draw. `PLUME_NO_EMPTY_CLEAR_WORKAROUND=1` turns it off.
+* Optional depth diagnostics print with `PLUME_DEBUG_DEPTH=1` (`include/macos/plume_depth_debug.h`).
+
+Separately, RT64's **idle work** (a dummy compute dispatch about every millisecond) is off on macOS
+in both render contexts -- `src/main/rt64_render_context.cpp` and RecompFrontend's, which is the one
+used when the launcher is built. The Intel driver crashed inside that dispatch.
+`BAR_RT64_IDLE_WORK=1` turns it back on.
+
 ## Open graphics items
 
 * A 6-pixel band of flat background colour along the very top of a race frame (framebuffer rows 0-1):

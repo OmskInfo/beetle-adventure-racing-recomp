@@ -16,6 +16,23 @@
 cmake_minimum_required(VERSION 3.20)
 project(beetle-adventure-racing-recomp LANGUAGES C CXX)
 
+# ---- macOS (experimental; Intel on macOS 11 Big Sur is the tested target). See docs/BUILD_MACOS.md. ----
+if (APPLE)
+    # RT64 (plume's Metal backend, the Cocoa window glue) and RecompFrontend have Objective-C++ sources.
+    enable_language(OBJC OBJCXX)
+    # Xcode 13's libc++ (the newest Xcode on Big Sur) does not include standard headers transitively
+    # the way newer releases do, and several vendored libraries rely on that. Pre-include them for
+    # every C++ and Objective-C++ source. Must precede every add_subdirectory() and target below.
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-include${CMAKE_SOURCE_DIR}/include/macos/macos_libcxx_prelude.h>")
+    # RT64's own CMakeLists links ${SDL2_LIBRARIES} without looking SDL2 up, and on macOS nothing has
+    # done that by the time it is added. Point SDL2_DIR at SDL2.framework/Resources/CMake (the official
+    # release download) or let CMake find a Homebrew SDL2.
+    find_package(SDL2 REQUIRED)
+    # The executable finds SDL2.framework in a lib/ folder next to itself (copied there post-build).
+    set(CMAKE_SKIP_BUILD_RPATH TRUE)
+endif()
+
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -58,6 +75,10 @@ if (UNIX AND NOT APPLE)
 endif()
 add_compile_definitions(HLSL_CPU)
 add_subdirectory(${CMAKE_SOURCE_DIR}/lib/rt64 ${CMAKE_BINARY_DIR}/rt64)
+if (APPLE)
+    # Metal fixes for macOS 11 and Intel GPU drivers, applied to build-tree copies of two RT64 sources.
+    include(${CMAKE_SOURCE_DIR}/cmake/macos-rt64-patches.cmake)
+endif()
 # RT64 vendors SDL2 2.26.3, whose SDL_endian.h manually defines _m_prefetch (an old Clang-11
 # workaround). clang 17+ provides it as a builtin -> "definition of builtin function" error.
 # Defining SDL's own guard macro makes it skip that definition and use the compiler builtin.
@@ -105,6 +126,15 @@ if (BEETLE_ENABLE_FRONTEND)
     set(DXC_VS_OPTS "${DXC_COMMON_OPTS}" "-E" "VSMain" "-T" "vs_6_0" "-fvk-invert-y")
     if (WIN32)
         set(DXC "${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/dxc/bin/x64/dxc.exe")
+    elseif (APPLE)
+        # Same lookup RT64's CMakeLists does for its own shaders (it does not export DXC to us).
+        find_library(BEETLE_ZLIB_LIBRARY NAMES z)
+        get_filename_component(BEETLE_ZLIB_PATH ${BEETLE_ZLIB_LIBRARY} DIRECTORY)
+        if (CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+            set(DXC "DYLD_LIBRARY_PATH=${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/dxc/lib/x64:${BEETLE_ZLIB_PATH}" "${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/dxc/bin/x64/dxc-macos")
+        else()
+            set(DXC "DYLD_LIBRARY_PATH=${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/dxc/lib/arm64:${BEETLE_ZLIB_PATH}" "${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/dxc/bin/arm64/dxc-macos")
+        endif()
     elseif (CMAKE_SYSTEM_NAME MATCHES "Linux")
         set(DXC "LD_LIBRARY_PATH=${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/dxc/lib/x64" "${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/dxc/bin/x64/dxc-linux")
     endif()
@@ -291,6 +321,45 @@ if (CMAKE_SYSTEM_NAME MATCHES "Linux")
     find_package(Threads REQUIRED)
     target_link_libraries(beetle-adventure-racing-recomp PRIVATE
         "-latomic -static-libstdc++" ${CMAKE_DL_LIBS} Threads::Threads SDL2::SDL2)
+endif()
+
+# ---- macOS: RT64 -> Metal; SDL2 from SDL2.framework (or Homebrew) ----
+if (APPLE)
+    target_include_directories(beetle-adventure-racing-recomp PRIVATE ${SDL2_INCLUDE_DIRS})
+    set(THREADS_PREFER_PTHREAD_FLAG TRUE)
+    find_package(Threads REQUIRED)
+    target_link_libraries(beetle-adventure-racing-recomp PRIVATE
+        ${CMAKE_DL_LIBS} Threads::Threads ${SDL2_LIBRARIES}
+        "-framework CoreFoundation" "-framework AppKit" "-framework QuartzCore" "-framework Metal")
+    set_target_properties(beetle-adventure-racing-recomp PROPERTIES
+        BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "@executable_path/lib")
+
+    # Copy the official SDL2.framework next to the executable so the build folder runs without
+    # Homebrew. SDL2_DIR points at the framework's Resources/CMake directory (docs/BUILD_MACOS.md).
+    set(BEETLE_SDL2_FRAMEWORK "" CACHE PATH "SDL2.framework to copy beside the macOS executable")
+    if (NOT BEETLE_SDL2_FRAMEWORK AND SDL2_DIR)
+        get_filename_component(BEETLE_SDL2_FRAMEWORK "${SDL2_DIR}/../.." ABSOLUTE)
+    endif()
+    if (EXISTS "${BEETLE_SDL2_FRAMEWORK}/Versions/A/SDL2")
+        add_custom_command(TARGET beetle-adventure-racing-recomp POST_BUILD
+            COMMAND /bin/mkdir -p "$<TARGET_FILE_DIR:beetle-adventure-racing-recomp>/lib"
+            COMMAND /usr/bin/rsync -a --delete "${BEETLE_SDL2_FRAMEWORK}/"
+                "$<TARGET_FILE_DIR:beetle-adventure-racing-recomp>/lib/SDL2.framework/"
+            VERBATIM)
+    else()
+        # A Homebrew (or other dylib) SDL2 was found instead. Its install name is absolute, so the
+        # executable runs from the build folder but depends on that installation staying in place.
+        message(WARNING "SDL2.framework not found; using the SDL2 found at ${SDL2_DIR}. "
+            "The build will depend on that installation.")
+    endif()
+
+    # The community controller database main.cpp points SDL at (SDL_HINT_GAMECONTROLLERCONFIG_FILE),
+    # so generic USB pads are recognised as game controllers. Pinned in licenses/controller-db/.
+    add_custom_command(TARGET beetle-adventure-racing-recomp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/assets/controllers/gamecontrollerdb.txt"
+            "$<TARGET_FILE_DIR:beetle-adventure-racing-recomp>/gamecontrollerdb.txt"
+        VERBATIM)
 endif()
 
 # ---- Link the runtime + generated code ----

@@ -5,6 +5,15 @@
 #include "config.h"
 #include "recompiler/context.h"
 
+// macOS 11 / Xcode 13: that libc++ lacks char8_t support, so toml++ offers no u8string_view
+// overload of parse_file. On macOS a path's native string is already UTF-8, so pass that instead.
+// Other platforms keep the original u8string() call.
+#if defined(__APPLE__)
+#define RECOMP_TOML_PATH(p) (p).string()
+#else
+#define RECOMP_TOML_PATH(p) (p).u8string()
+#endif
+
 std::filesystem::path concat_if_not_empty(const std::filesystem::path& parent, const std::filesystem::path& child) {
     if (!child.empty()) {
         return parent / child;
@@ -549,7 +558,7 @@ bool N64Recomp::Context::from_symbol_file(const std::filesystem::path& symbol_fi
     N64Recomp::Context ret{};
 
     try {
-        const toml::table config_data = toml::parse_file(symbol_file_path.u8string());
+        const toml::table config_data = toml::parse_file(RECOMP_TOML_PATH(symbol_file_path));
         const toml::node_view config_sections_value = config_data["section"];
 
         if (!config_sections_value.is_array()) {
@@ -730,7 +739,7 @@ bool N64Recomp::Context::import_reference_context(const N64Recomp::Context& refe
 // Reads a data symbol file and adds its contents into this context's reference data symbols.
 bool N64Recomp::Context::read_data_reference_syms(const std::filesystem::path& data_syms_file_path) {
     try {
-        const toml::table data_syms_file_data = toml::parse_file(data_syms_file_path.u8string());
+        const toml::table data_syms_file_data = toml::parse_file(RECOMP_TOML_PATH(data_syms_file_path));
         const toml::node_view data_sections_value = data_syms_file_data["section"];
 
         if (!data_sections_value.is_array()) {

@@ -3,6 +3,10 @@
 /build-frontend/
 /build/
 /out/
+/build-macos/
+# macOS: SDL2 download and the personal app bundle (it contains recompiled game code)
+/.local/
+*.app/
 *.o
 *.obj
 

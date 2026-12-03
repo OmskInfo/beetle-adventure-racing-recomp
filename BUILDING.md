@@ -50,8 +50,13 @@ override the defaults. A fatal signal prints a backtrace; resolve its `(+0x…)`
 `addr2line -f -C -e beetle-adventure-racing-recomp 0x…`.
 
 ## Prerequisites — macOS
-Officially supported (native Metal). Needs Homebrew LLVM + CMake/Ninja. Apple Clang builds the
-host app but **cannot** build MIPS patches (use Homebrew LLVM 18.x for those).
+> **Experimental, on the `macos-port` branch, and not yet built on a Mac.** Full step-by-step
+> instructions for an Intel Mac on Big Sur, and the list of macOS-only changes, are in
+> **[docs/BUILD_MACOS.md](docs/BUILD_MACOS.md)**.
+
+RT64 renders with Metal. Xcode's Apple Clang builds the host app; SDL2 comes from the official
+`SDL2.framework` (no Homebrew needed for the host). Apple Clang **cannot** build the MIPS patches
+(use LLVM 18.x for those); the port builds and runs without them.
 
 ## One-time setup
 ```bash

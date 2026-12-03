@@ -21,6 +21,12 @@
 #include "ultramodern/config.hpp"
 #include "ultramodern/renderer_context.hpp"
 
+#ifdef __APPLE__
+// Defined in src/main/main.cpp: applies fullscreen through SDL on the main thread (RT64's macOS
+// setFullScreen only toggles and loses track of the window's state).
+void bar_mac_request_fullscreen(bool fullscreen);
+#endif
+
 // Cross-TU signals consumed by main.cpp's deferred start_game().
 // g_bar_renderer_ready: RT64 finished setup. g_bar_vi_ticked: the renderer has presented at least
 // one frame (update_screen), which means the VI thread has ticked and seeded a dummy OSViMode — so
@@ -218,6 +224,10 @@ RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::WindowHandle win
     RT64::Application::Core core{};
 #if defined(_WIN32)
     core.window = window_handle.window;
+#elif defined(__APPLE__)
+    // plume's Metal backend takes the NSWindow and the SDL Metal view (see create_window in main.cpp).
+    core.window.window = window_handle.window;
+    core.window.view   = window_handle.view;
 #else
     core.window = window_handle;
 #endif
@@ -260,6 +270,13 @@ RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::WindowHandle win
     const ultramodern::renderer::GraphicsConfig& cur = ultramodern::renderer::get_graphics_config();
     set_application_user_config(app.get(), cur);
     app->userConfig.developerMode = debug;
+#ifdef __APPLE__
+    // RT64's "idle work" submits a dummy compute dispatch about every millisecond from its own thread to
+    // stop some PC GPUs from downclocking. On an Intel Mac (Iris Plus, macOS 11) the driver crashed inside
+    // that dispatch while another RT64 thread created a command buffer -- found in the Tetrisphere macOS
+    // port. BAR_RT64_IDLE_WORK=1 turns it back on for comparison.
+    app->userConfig.idleWorkActive = std::getenv("BAR_RT64_IDLE_WORK") != nullptr;
+#endif
 
     switch (cur.api_option) {
         case ultramodern::renderer::GraphicsApi::D3D12:  app->userConfig.graphicsAPI = RT64::UserConfiguration::GraphicsAPI::D3D12;     break;
@@ -294,7 +311,11 @@ RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::WindowHandle win
         return;
     }
 
+#ifdef __APPLE__
+    bar_mac_request_fullscreen(cur.wm_option == ultramodern::renderer::WindowMode::Fullscreen);   // see src/main/main.cpp
+#else
     app->setFullScreen(cur.wm_option == ultramodern::renderer::WindowMode::Fullscreen);
+#endif
 
     // Snapshot the render-target settings RT64 actually configured (setup may have downgraded MSAA to
     // None if the device doesn't support the requested sample count — line ~340). These are re-asserted
@@ -401,7 +422,11 @@ bool RT64Context::update_config(const ultramodern::renderer::GraphicsConfig& old
         return false;
     }
     if (new_config.wm_option != old_config.wm_option) {
+#ifdef __APPLE__
+        bar_mac_request_fullscreen(new_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);   // see src/main/main.cpp
+#else
         app->setFullScreen(new_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);
+#endif
     }
     set_application_user_config(app.get(), new_config);
     // Defer MSAA + resolution to the next launch (see the m_live_* members): re-assert the live

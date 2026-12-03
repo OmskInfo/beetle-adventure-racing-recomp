@@ -5,6 +5,92 @@ Add the negative results, not just the leads — they are the expensive part.
 
 ---
 
+## OPEN (mitigated, cause UNKNOWN) -- macOS: the heap is damaged by the time the process exits
+
+**Status (2026-12-03, Intel Iris Plus, macOS 11.7, `macos-port`):** after the RT64 shutdown crashes
+were fixed (plume patches 22-28, `docs/technical/06-graphics.md`), quitting still crashed, this time on
+the main thread inside `exit()`: `free_tiny` -> `tiny_free_list_remove_ptr` (SIGSEGV at `0x18`), called
+from `$_0::~$_0()` under `__cxa_finalize_ranges`.
+
+`$_0` is clang's name for an unnamed type at file scope. Nothing in this repo or its runtime keeps a
+lambda object at file scope (searched); the matches are unnamed `static struct { ... } name;` globals.
+In a clang/libc++ build of the same sources, `$_0::~$_0()` exists in `ultramodern`'s `events.cpp`,
+`timer.cpp` and `extensions.cpp`, `librecomp`'s `pi.cpp`, and in `recompui`/`recompinput` files, so the
+report alone does not say which one. A crash inside `free()`'s free-list code means the allocator's
+bookkeeping was already corrupted, so the destructor that crashed is probably the victim, not the cause
+(inference).
+
+Mitigation: on macOS, `main` ends with `std::_Exit` after `recomp::start` returns, so static destructors
+do not run. By then the game, render, VI, RSP-task and saving threads are joined. Measured on the Mac
+the same day: quitting no longer crashes. Whether the damage also affects play is unknown. Next, if it matters: run with
+`MallocScribble=1 MallocGuardEdges=1` or Address Sanitizer on the Mac to catch the write that damages
+the heap.
+
+## OPEN (accepted, workaround known) -- macOS: picture corrupted after a window resize with MSAA on
+
+**Status (2026-12-03):** fullscreen looked right on the first launch only. Later launches showed the
+race picture stretched across the screen between black bars, with stale image data (noise and pieces of
+earlier frames) in the left/right margins. RT64's macOS `ApplicationWindow::setFullScreen` only calls
+`-[NSWindow toggleFullScreen:]` and never updates its `fullScreen` flag, so after the first request it
+toggles from a state it no longer knows. The first launch defaults to fullscreen (no `graphics.json`),
+so every launch makes such a request. Change made: on macOS both render contexts now ask
+`bar_mac_request_fullscreen` (`src/main/main.cpp`), which applies the wanted state with
+`SDL_SetWindowFullscreen(..., SDL_WINDOW_FULLSCREEN_DESKTOP)` on the main thread and does nothing if the
+window is already in that state. **Inference, not yet confirmed on the Mac:** that the toggle was the
+cause. If the margins still show noise in a correct fullscreen window, the next suspect is the Intel
+clear workaround (`PLUME_NO_EMPTY_CLEAR_WORKAROUND`, `docs/technical/06-graphics.md`).
+
+**Measured on the Mac after that change (same day):** a fresh launch in fullscreen is clean, so the
+SDL path fixed the startup case. Switching to windowed brings the garbage back, and it stays after
+switching back to fullscreen. In the fullscreen screenshot it covers a top-left rectangle roughly the
+size of the earlier window (about two-thirds of the screen width), with a green blocky band along its
+top; the game picture and HUD are correct outside it. `PLUME_NO_EMPTY_CLEAR_WORKAROUND=1` changes how
+much garbage there is but does not remove it, so the clear workaround is involved but is not the cause.
+Settings at the time: Resolution Original 2x, MSAA 4x, Aspect Expand, HUD Expand.
+
+Next measurement: dragging the window corner in windowed mode, with no fullscreen switch at all, also
+produced it, and the race picture and HUD themselves were broken into blocks, not just an overlay. So
+any resize triggers it. Cause found by reading plume: on the Tier 1 argument-buffer path, updates to an
+existing descriptor set were written into the most recently created set (patches 29-30,
+`docs/technical/06-graphics.md`).
+
+**Negative result for 29-30 as the whole fix:** with them in, dragging the window corner still corrupts
+the picture, and now the garbage covers the **whole** window (before, a rectangle the size of the old
+window), with the game faintly visible underneath it. So 29-30 did change which texture is read after a
+resize (the old, freed one before; a new one now), and the new window-sized texture holds garbage.
+Leading suspect (inference): the launcher's UI layer, `recompui`'s `ui_renderer.cpp`. With MSAA it
+recreates `screen_texture_ms_`/`screen_texture_` at the new size, clears the MSAA texture with a
+clear-only pass every frame (no UI is drawn during a race), resolves it and blends the result over the
+game. A clear that never lands would give exactly a garbage overlay. Next measurements: MSAA None;
+resizing in the launcher before a game starts; `PLUME_NO_EMPTY_CLEAR_WORKAROUND=1` with a resize.
+
+**Measured:** with the graphics setting MSAA **None**, resizing stays clean. With **4x**, resizing
+corrupts the launcher menu before any game starts (an image and bands of the menu turn to stripes).
+Correction to the suspect above: the UI renderer does not follow the MSAA setting. It always uses 8x
+when the device supports it, so it was multisampling in the clean run too. The game renderer's MSAA
+setting is therefore what decides it, even on the launcher screen. Not yet separated: whether the UI's
+own 8x MSAA is also needed for the corruption. `RECOMPUI_NO_MSAA=1` (added to `ui_renderer.cpp` for
+this) turns only the UI's MSAA off. Also noted, unproven: plume's full-texture MSAA resolve is a render
+pass with no draws (load, then resolve on store), the kind of pass the Intel driver already mishandled
+for clears. Workaround meanwhile: MSAA None.
+
+**Measured with `RECOMPUI_NO_MSAA=1` and game MSAA 4x:** resizing on the launcher screen stays clean;
+during a race it still corrupts. So both renderers' MSAA textures break the same way after a resize:
+the UI's (always window-sized) and the game's (with Aspect Expand, RT64 sizes its targets to the
+window's shape). MSAA textures created at startup work; ones recreated at a new size during the session
+do not. Read and found unremarkable: plume creates them as ordinary private textures with the same code
+both times (`MetalTexture::MetalTexture`). Reading has run out of leads; the next useful step is a Metal
+GPU frame capture on the Mac (Xcode 13) of one corrupted frame, to see whether the resolve's destination
+or the multisample source holds the garbage.
+
+**Decision (2026-12-03):** left as is. The only Mac user runs fullscreen from launch with MSAA 4x and
+the other enhancements, which renders correctly as long as the window size never changes during a
+session. Avoid: switching Window Mode in the menu, dragging the window, or using the green button while
+the game runs. MSAA None avoids the corruption entirely. The GPU frame capture remains the next step if
+this ever needs fixing.
+
+---
+
 ## RESOLVED -- the boot splash was half widescreen, half 4:3
 
 Reported by Daniel 2026-09-20: during the boot logo sequence, the **Volkswagen** splash between the

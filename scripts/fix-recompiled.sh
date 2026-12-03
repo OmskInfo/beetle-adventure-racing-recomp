@@ -32,6 +32,15 @@ set -euo pipefail
 RF="$(cd "$(dirname "$0")/.." && pwd)/RecompiledFuncs"
 [ -d "$RF" ] || { echo "fix-recompiled: $RF not found (run N64Recomp first)"; exit 1; }
 
+# In-place sed that works with both GNU sed (Linux, Git Bash) and BSD sed (macOS). BSD sed takes the
+# word after -i as the backup suffix, so `sed -i -E ...` there read -E as a suffix, ran the script as a
+# basic regex and failed with "\1 not defined in the RE". It needs an explicit empty suffix: -i ''.
+if sed --version >/dev/null 2>&1; then
+    sed_i() { sed -i "$@"; }
+else
+    sed_i() { sed -i '' "$@"; }
+fi
+
 STRICT="${FIXRECOMP_STRICT:-1}"
 FAILURES=0
 
@@ -60,7 +69,7 @@ count_in_funcs() { { grep -rhc -- "$1" "$RF"/*.c 2>/dev/null || true; } | awk '{
 
 # A load into $zero (`lw $zero, ...`) is emitted as `0 = MEM_W(...)`, which is not valid C ($zero is
 # the literal 0). Rewrite to `(void)MEM_W(...)` so the read still happens for its side effects.
-sed -i -E 's/^([[:space:]]*)0 = /\1(void)/' "$RF"/*.c
+sed_i -E 's/^([[:space:]]*)0 = /\1(void)/' "$RF"/*.c
 zero_left=$(count_in_funcs '^[[:space:]]*0 = ')
 if [ "$zero_left" -ne 0 ]; then
     FAILURES=$((FAILURES+1))
@@ -75,7 +84,7 @@ fi
 # to R_MIPS_NONE so the table is valid C++.
 inl="$RF/recomp_overlays.inl"
 if [ -f "$inl" ]; then
-    sed -i 's/\.type =[[:space:]]*}/.type = R_MIPS_NONE }/g' "$inl"
+    sed_i 's/\.type =[[:space:]]*}/.type = R_MIPS_NONE }/g' "$inl"
     empty_left=$({ grep -c '\.type =[[:space:]]*}' "$inl" || true; })
     [ "$empty_left" -eq 0 ] || { FAILURES=$((FAILURES+1)); echo "fix-recompiled: *** FAILED: $empty_left empty reloc .type field(s) remain" >&2; }
 fi
@@ -84,7 +93,7 @@ fi
 # can own the symbol. Its wrapper registers the just-loaded relocatable module with librecomp so the
 # module's recompiled functions resolve, then calls uvDoModuleRelocs_orig. Idempotent.
 if grep -rlq 'RECOMP_FUNC void uvDoModuleRelocs(' "$RF"/*.c 2>/dev/null; then
-    sed -i 's/RECOMP_FUNC void uvDoModuleRelocs(/RECOMP_FUNC void uvDoModuleRelocs_orig(/' "$RF"/*.c
+    sed_i 's/RECOMP_FUNC void uvDoModuleRelocs(/RECOMP_FUNC void uvDoModuleRelocs_orig(/' "$RF"/*.c
 fi
 require "$(count_in_funcs 'uvDoModuleRelocs_orig')" 1 \
     "overlay bridge rename (uvDoModuleRelocs -> _orig)" "RECOMP_FUNC void uvDoModuleRelocs("
@@ -94,7 +103,7 @@ require "$(count_in_funcs 'uvDoModuleRelocs_orig')" 1 \
 # symbol. Add a name here AND a stub in hw_stubs.cpp together.
 for fn in func_8000E460; do
     if grep -rlq "RECOMP_FUNC void ${fn}(" "$RF"/*.c 2>/dev/null; then
-        sed -i "s/RECOMP_FUNC void ${fn}(/RECOMP_FUNC void ${fn}__hwstub_orig(/" "$RF"/*.c
+        sed_i "s/RECOMP_FUNC void ${fn}(/RECOMP_FUNC void ${fn}__hwstub_orig(/" "$RF"/*.c
     fi
     require "$(count_in_funcs "${fn}__hwstub_orig")" 1 \
         "hardware-register stub rename (${fn})" "RECOMP_FUNC void ${fn}("
@@ -135,7 +144,7 @@ require "$(count_in_funcs 'S32(0X8080 << 16)')" 2 \
 # (C) RSPRecomp audio ucode (rsp/aspMain.cpp): same $zero-load codegen quirk as above.
 ASP="$(cd "$(dirname "$0")/.." && pwd)/rsp/aspMain.cpp"
 if [ -f "$ASP" ]; then
-    sed -i -E 's/^([[:space:]]*)0 = /\1(void)/' "$ASP"
+    sed_i -E 's/^([[:space:]]*)0 = /\1(void)/' "$ASP"
     asp_left=$({ grep -cE '^[[:space:]]*0 = ' "$ASP" || true; })
     [ "$asp_left" -eq 0 ] || { FAILURES=$((FAILURES+1)); echo "fix-recompiled: *** FAILED: $asp_left \$zero-load line(s) remain in rsp/aspMain.cpp" >&2; }
 fi
@@ -268,8 +277,12 @@ require "$(count_in_funcs 'BAR FIX: rumble flag keeps')" 2 \
 # shared OSPfs ($s0), and leaves pfs->status = 8 again. BAR_DBG_PAK's state log measured it:
 # status 0x9 after the classifier, then 0x8 after this function, then the boot menu re-detects the
 # pak and loops. Put PFS_INITIALIZED back right after its osMotorInit returns (label after_1).
-rumble_reinit_fix='    extern int bar_rumble_pak_enabled(void); /* BAR FIX: rumble re-init keeps the Controller Pak OSPfs (rule I) */
-    if (bar_rumble_pak_enabled()) {\n        int32_t bar_rec0 = ADD32(S32(RELOC_HI16(251, 0X18A0) << 16), (int16_t)RELOC_LO16(251, 0X18A0)); /* per-port records, 0x18 each */\n        int32_t bar_pfs0 = ADD32(S32(RELOC_HI16(251, 0X1918) << 16), (int16_t)RELOC_LO16(251, 0X1918)); /* per-port OSPfs, 0x68 each */\n        int32_t bar_port = ((int32_t)ctx->r16 - bar_pfs0) / 0x68; /* $s0 is this port OSPfs */\n        if (MEM_BU(0X16, (int32_t)(bar_rec0 + bar_port * 0x18)) & 0X1) { /* the port holds a Controller Pak */\n            MEM_W(0X0, ctx->r16) = MEM_W(0X0, ctx->r16) | 0X1; /* reinit status |= PFS_INITIALIZED */\n        }\n    }'
+# Wrapped in { } because it lands straight after the label after_1: and starts with a declaration.
+# A label followed by a declaration is only valid C from C23; clang 13 (Xcode 13, macOS 11) rejected
+# it with "expected expression". A block is a statement in every C standard.
+# (One line, with \n for each line break: macOS's awk rejects a literal newline in a -v value with
+# "newline in string"; GNU awk and mawk turn \n into the same newline, so the output is unchanged.)
+rumble_reinit_fix='    { extern int bar_rumble_pak_enabled(void); /* BAR FIX: rumble re-init keeps the Controller Pak OSPfs (rule I) */\n    if (bar_rumble_pak_enabled()) {\n        int32_t bar_rec0 = ADD32(S32(RELOC_HI16(251, 0X18A0) << 16), (int16_t)RELOC_LO16(251, 0X18A0)); /* per-port records, 0x18 each */\n        int32_t bar_pfs0 = ADD32(S32(RELOC_HI16(251, 0X1918) << 16), (int16_t)RELOC_LO16(251, 0X1918)); /* per-port OSPfs, 0x68 each */\n        int32_t bar_port = ((int32_t)ctx->r16 - bar_pfs0) / 0x68; /* $s0 is this port OSPfs */\n        if (MEM_BU(0X16, (int32_t)(bar_rec0 + bar_port * 0x18)) & 0X1) { /* the port holds a Controller Pak */\n            MEM_W(0X0, ctx->r16) = MEM_W(0X0, ctx->r16) | 0X1; /* reinit status |= PFS_INITIALIZED */\n        }\n    } }'
 for f in "$RF"/*.c; do
     if grep -q 'RECOMP_FUNC void func_uvcont_rom_00401658(' "$f" && ! grep -q 'BAR FIX: rumble re-init keeps' "$f"; then
         awk -v fix="$rumble_reinit_fix" '

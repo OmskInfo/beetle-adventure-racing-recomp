@@ -506,6 +506,62 @@ those two settings change only across a restart. They still persist to `graphics
 effect on the next launch. Every other setting — refresh rate, aspect ratio, HUD ratio, window mode,
 HDR — applies live.
 
+## macOS host (experimental, `macos-port` branch)
+
+Build steps and the full change list are in [`../BUILD_MACOS.md`](../BUILD_MACOS.md). The host-side
+differences, all behind `__APPLE__`:
+
+* **Window.** `create_window` (`src/main/main.cpp`) makes the SDL window with `SDL_WINDOW_METAL` and
+  **without** `SDL_WINDOW_ALLOW_HIGHDPI`, then returns ultramodern's Apple `WindowHandle` as the
+  `NSWindow` (from `SDL_GetWindowWMInfo`) plus the `CAMetalLayer` of an `SDL_Metal_CreateView` view
+  (`SDL_Metal_GetLayer`). plume casts that pointer to a layer; the first macOS run passed the `NSView`
+  itself and aborted at swapchain creation with `-[SDL_cocoametalview setDevice:]: unrecognized
+  selector`. RT64 builds plume with
+  `PLUME_APPLE_RETINA_ENABLED OFF`, so it sizes the drawable in points; in the Tetrisphere port a
+  high-DPI window shrank the fullscreen picture into a corner. `BAR_MAC_HIGHDPI=1` restores the flag.
+* **Game-start wait.** librecomp's game thread blocks in `wait_for_game_started` until the launcher
+  calls `recomp::start_game` (or `ultramodern::quit`). Upstream does this with
+  `std::atomic<GameStatus>::wait`/`notify_all`, which Xcode 13's libc++ marks unavailable. On Apple,
+  `lib/N64ModernRuntime/librecomp/src/recomp.cpp` does the same through a mutex and condition
+  variable; the store happens before the notifier takes the mutex, so a wake-up cannot be lost.
+* **Fullscreen.** RT64's macOS `setFullScreen` only toggles the `NSWindow` and never records the new
+  state. Both render contexts call `bar_mac_request_fullscreen` instead, and `update_gfx` applies it on
+  the main thread with `SDL_SetWindowFullscreen(..., SDL_WINDOW_FULLSCREEN_DESKTOP)`, skipping it when
+  the window is already in the wanted state. See `docs/KNOWN_ISSUES.md` for the symptom.
+* **Exit.** `main` ends with `std::_Exit` after `recomp::start` returns, skipping static destructors:
+  one of them crashed inside `free()` (`docs/KNOWN_ISSUES.md`). Every runtime thread, the saving
+  thread included, is joined by then.
+* **Controllers.** `SDL_HINT_JOYSTICK_HIDAPI` is set to `0` before `SDL_Init`. In the Tetrisphere
+  port a generic USB pad made macOS write past SDL's HIDAPI report buffer, crashing at random;
+  macOS's own controller support does not. `SDL_JOYSTICK_HIDAPI=1` overrides it.
+* **Controller database.** Before either `SDL_Init` that can start the game-controller subsystem (the
+  first-run probe in `main` and `create_gfx`), `bar_set_controller_db_hint` points
+  `SDL_HINT_GAMECONTROLLERCONFIG_FILE` at `gamecontrollerdb.txt` beside the executable. The file is
+  SDL_GameControllerDB, pinned in `licenses/controller-db/provenance.json` (the same revision as the
+  Tetrisphere port). Measured on the first macOS run, without it: a "Generic USB Joystick" was listed
+  with `game_controller=0`, so `refresh_players` skipped it and the game did not respond to it. The
+  device log in `bar_frontend.cpp` now prints each pad's GUID, which is what SDL matches mappings on.
+* **Main thread.** RT64's Metal setup reads window attributes with `dispatch_sync` onto the main
+  queue (`plume_apple.mm`). Tetrisphere deadlocked because it blocked the main thread during renderer
+  setup. Here `recomp::start` runs `ultramodern::preinit` on its game thread while the main thread
+  keeps calling `update_gfx`, which pumps SDL (and so the main run loop). Measured on the first
+  macOS run (Intel Iris Plus, macOS 11.7): the launcher appeared and the game ran with no deadlock.
+* **Config folder.** `~/Library/Application Support/beetle-adventure-racing-recomp`, the same one
+  RecompFrontend's `file::get_app_folder_path()` picks; the executable's folder is found with
+  `_NSGetExecutablePath` for `portable.txt` (`src/game/config.cpp`).
+* **Crash backtrace.** The Linux signal handler in `src/main/bar_crash.cpp` also runs on macOS.
+* **App bundle.** `scripts/macos-make-app.sh` packages a build as a personal `.app`; it needs no
+  code changes. The file placement follows from where the code looks, read from source:
+  recompui's `file::get_asset_path()` is `[NSBundle mainBundle].resourcePath + "/assets"`, and
+  `SDL_GetBasePath()` (the controller database) is also the Resources folder inside a bundle, while
+  for a bare executable both are the executable's folder. So the build folder puts `assets/` and
+  `gamecontrollerdb.txt` beside the executable, and the app puts them in `Contents/Resources`.
+  SDL2.framework goes in `Contents/MacOS/lib` for the `@executable_path/lib` rpath. The
+  `CFBundleExecutable` is a shell script that only redirects output to
+  `~/Library/Logs/beetle-adventure-racing-recomp/game.log`. The settings folder does not change:
+  `portable.txt` is looked for beside the executable and beside the `.app`, and neither has one.
+  Not yet run on a Mac when written.
+
 ## The launcher, and what a port actually supplies
 
 Almost none of the launcher is this port's. recompui owns the menu, the native file dialog, the ROM

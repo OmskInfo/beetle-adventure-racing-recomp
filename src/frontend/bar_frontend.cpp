@@ -381,8 +381,12 @@ void refresh_players() {
             last_count = count;
             std::fprintf(stderr, "[beetle-adventure-racing-recomp] SDL sees %d joystick%s\n", count, count == 1 ? "" : "s");
             for (int i = 0; i < count; ++i) {
-                std::fprintf(stderr, "[beetle-adventure-racing-recomp]   #%d \"%s\" game_controller=%d\n",
-                             i, SDL_JoystickNameForIndex(i), (int)SDL_IsGameController(i));
+                // The GUID is what SDL matches mappings on (gamecontrollerdb.txt, SDL_GAMECONTROLLERCONFIG),
+                // so a pad that shows game_controller=0 can be given a mapping without guessing.
+                char guid[33] = {};
+                SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i), guid, sizeof(guid));
+                std::fprintf(stderr, "[beetle-adventure-racing-recomp]   #%d \"%s\" game_controller=%d guid=%s\n",
+                             i, SDL_JoystickNameForIndex(i), (int)SDL_IsGameController(i), guid);
             }
             std::fflush(stderr);
         }
