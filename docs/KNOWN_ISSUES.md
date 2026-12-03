@@ -52,7 +52,17 @@ Next measurement: dragging the window corner in windowed mode, with no fullscree
 produced it, and the race picture and HUD themselves were broken into blocks, not just an overlay. So
 any resize triggers it. Cause found by reading plume: on the Tier 1 argument-buffer path, updates to an
 existing descriptor set were written into the most recently created set (patches 29-30,
-`docs/technical/06-graphics.md`). Fix not yet run on the Mac at the time of writing.
+`docs/technical/06-graphics.md`).
+
+**Negative result for 29-30 as the whole fix:** with them in, dragging the window corner still corrupts
+the picture, and now the garbage covers the **whole** window (before, a rectangle the size of the old
+window), with the game faintly visible underneath it. So 29-30 did change which texture is read after a
+resize (the old, freed one before; a new one now), and the new window-sized texture holds garbage.
+Leading suspect (inference): the launcher's UI layer, `recompui`'s `ui_renderer.cpp`. With MSAA it
+recreates `screen_texture_ms_`/`screen_texture_` at the new size, clears the MSAA texture with a
+clear-only pass every frame (no UI is drawn during a race), resolves it and blends the result over the
+game. A clear that never lands would give exactly a garbage overlay. Next measurements: MSAA None;
+resizing in the launcher before a game starts; `PLUME_NO_EMPTY_CLEAR_WORKAROUND=1` with a resize.
 
 ---
 
