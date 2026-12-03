@@ -174,6 +174,12 @@ build-macos/beetle-adventure-racing-recomp
 
 The launcher asks for your ROM the first time.
 
+**Known issue: do not resize with MSAA on.** With MS Anti-Aliasing at 2x or 4x, any change of window
+size during a session (switching Window Mode, dragging the window corner, the green fullscreen button)
+fills the picture and menus with garbage until the app is restarted. Starting fullscreen and staying
+there renders correctly with MSAA and the other enhancements. MSAA None resizes cleanly. Details in
+`docs/KNOWN_ISSUES.md`.
+
 **Controllers.** The log lists every pad SDL sees, for example
 `#0 "Generic USB Joystick" game_controller=1 guid=...`. `game_controller=0` means SDL has no button
 layout for that pad, and the game ignores it. The GUID is what a layout is matched on; report it if

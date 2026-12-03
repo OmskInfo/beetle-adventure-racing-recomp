@@ -26,7 +26,7 @@ the same day: quitting no longer crashes. Whether the damage also affects play i
 `MallocScribble=1 MallocGuardEdges=1` or Address Sanitizer on the Mac to catch the write that damages
 the heap.
 
-## OPEN -- macOS: fullscreen picture distorted, with noise in the side margins
+## OPEN (accepted, workaround known) -- macOS: picture corrupted after a window resize with MSAA on
 
 **Status (2026-12-03):** fullscreen looked right on the first launch only. Later launches showed the
 race picture stretched across the screen between black bars, with stale image data (noise and pieces of
@@ -82,6 +82,12 @@ do not. Read and found unremarkable: plume creates them as ordinary private text
 both times (`MetalTexture::MetalTexture`). Reading has run out of leads; the next useful step is a Metal
 GPU frame capture on the Mac (Xcode 13) of one corrupted frame, to see whether the resolve's destination
 or the multisample source holds the garbage.
+
+**Decision (2026-12-03):** left as is. The only Mac user runs fullscreen from launch with MSAA 4x and
+the other enhancements, which renders correctly as long as the window size never changes during a
+session. Avoid: switching Window Mode in the menu, dragging the window, or using the green button while
+the game runs. MSAA None avoids the corruption entirely. The GPU frame capture remains the next step if
+this ever needs fixing.
 
 ---
 
