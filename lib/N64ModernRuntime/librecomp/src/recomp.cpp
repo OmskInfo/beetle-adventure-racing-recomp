@@ -10,6 +10,7 @@
 #include <iostream>
 #include <optional>
 #include <mutex>
+#include <condition_variable>
 #include <array>
 #include <cinttypes>
 // Xcode 13 libc++ (Big Sur) has no <cuchar>; nothing from it is used here.
@@ -476,6 +477,26 @@ std::string current_game_mode_id;
 std::optional<std::u8string> current_game = std::nullopt;
 std::atomic<GameStatus> game_status = GameStatus::None;
 
+// std::atomic::wait/notify_all are marked unavailable in Xcode 13's libc++ (Big Sur), whatever the
+// deployment target. On Apple, the same wake-up goes through a mutex and condition variable: the
+// notifier stores first and then takes the mutex, and the waiter checks the value under it, so no
+// wake-up is lost.
+#if defined(__APPLE__)
+static std::mutex game_status_mutex;
+static std::condition_variable game_status_cv;
+static void game_status_notify_all() {
+    { std::lock_guard<std::mutex> lock(game_status_mutex); }
+    game_status_cv.notify_all();
+}
+static void game_status_wait(GameStatus old) {
+    std::unique_lock<std::mutex> lock(game_status_mutex);
+    game_status_cv.wait(lock, [old]() { return game_status.load() != old; });
+}
+#else
+static void game_status_notify_all() { game_status.notify_all(); }
+static void game_status_wait(GameStatus old) { game_status.wait(old); }
+#endif
+
 void run_thread_function(uint8_t* rdram, uint64_t addr, uint64_t sp, uint64_t arg) {
     auto find_it = game_roms.find(current_game.value());
     const recomp::GameEntry& game_entry = find_it->second;
@@ -543,7 +564,7 @@ void recomp::start_game(const std::u8string& game_id, const std::string& game_mo
     current_game_mode_id = game_mode_id;
     current_game = game_id;
     game_status.store(GameStatus::Running);
-    game_status.notify_all();
+    game_status_notify_all();
     mods::set_latest_game_mode_id(game_mode_id);
 }
 
@@ -558,7 +579,7 @@ void ultramodern::quit() {
     exited.store(true);
     GameStatus desired = GameStatus::None;
     game_status.compare_exchange_strong(desired, GameStatus::Quit);
-    game_status.notify_all();
+    game_status_notify_all();
     std::lock_guard<std::mutex> lock(current_game_mutex);
     current_game.reset();
 }
@@ -702,7 +723,7 @@ void recomp::mods::set_mod_index(const std::string &mod_game_id, const std::stri
 }
 
 bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
-    game_status.wait(GameStatus::None);
+    game_status_wait(GameStatus::None);
 
     switch (game_status.load()) {
         // TODO refactor this to allow a project to specify what entrypoint function to run for a give game.

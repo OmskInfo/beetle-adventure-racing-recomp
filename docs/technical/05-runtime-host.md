@@ -516,6 +516,11 @@ differences, all behind `__APPLE__`:
   `NSWindow` (from `SDL_GetWindowWMInfo`) plus an `SDL_Metal_CreateView` view. RT64 builds plume with
   `PLUME_APPLE_RETINA_ENABLED OFF`, so it sizes the drawable in points; in the Tetrisphere port a
   high-DPI window shrank the fullscreen picture into a corner. `BAR_MAC_HIGHDPI=1` restores the flag.
+* **Game-start wait.** librecomp's game thread blocks in `wait_for_game_started` until the launcher
+  calls `recomp::start_game` (or `ultramodern::quit`). Upstream does this with
+  `std::atomic<GameStatus>::wait`/`notify_all`, which Xcode 13's libc++ marks unavailable. On Apple,
+  `lib/N64ModernRuntime/librecomp/src/recomp.cpp` does the same through a mutex and condition
+  variable; the store happens before the notifier takes the mutex, so a wake-up cannot be lost.
 * **Controllers.** `SDL_HINT_JOYSTICK_HIDAPI` is set to `0` before `SDL_Init`. In the Tetrisphere
   port a generic USB pad made macOS write past SDL's HIDAPI report buffer, crashing at random;
   macOS's own controller support does not. `SDL_JOYSTICK_HIDAPI=1` overrides it.
