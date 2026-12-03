@@ -277,9 +277,12 @@ require "$(count_in_funcs 'BAR FIX: rumble flag keeps')" 2 \
 # shared OSPfs ($s0), and leaves pfs->status = 8 again. BAR_DBG_PAK's state log measured it:
 # status 0x9 after the classifier, then 0x8 after this function, then the boot menu re-detects the
 # pak and loops. Put PFS_INITIALIZED back right after its osMotorInit returns (label after_1).
+# Wrapped in { } because it lands straight after the label after_1: and starts with a declaration.
+# A label followed by a declaration is only valid C from C23; clang 13 (Xcode 13, macOS 11) rejected
+# it with "expected expression". A block is a statement in every C standard.
 # (One line, with \n for each line break: macOS's awk rejects a literal newline in a -v value with
 # "newline in string"; GNU awk and mawk turn \n into the same newline, so the output is unchanged.)
-rumble_reinit_fix='    extern int bar_rumble_pak_enabled(void); /* BAR FIX: rumble re-init keeps the Controller Pak OSPfs (rule I) */\n    if (bar_rumble_pak_enabled()) {\n        int32_t bar_rec0 = ADD32(S32(RELOC_HI16(251, 0X18A0) << 16), (int16_t)RELOC_LO16(251, 0X18A0)); /* per-port records, 0x18 each */\n        int32_t bar_pfs0 = ADD32(S32(RELOC_HI16(251, 0X1918) << 16), (int16_t)RELOC_LO16(251, 0X1918)); /* per-port OSPfs, 0x68 each */\n        int32_t bar_port = ((int32_t)ctx->r16 - bar_pfs0) / 0x68; /* $s0 is this port OSPfs */\n        if (MEM_BU(0X16, (int32_t)(bar_rec0 + bar_port * 0x18)) & 0X1) { /* the port holds a Controller Pak */\n            MEM_W(0X0, ctx->r16) = MEM_W(0X0, ctx->r16) | 0X1; /* reinit status |= PFS_INITIALIZED */\n        }\n    }'
+rumble_reinit_fix='    { extern int bar_rumble_pak_enabled(void); /* BAR FIX: rumble re-init keeps the Controller Pak OSPfs (rule I) */\n    if (bar_rumble_pak_enabled()) {\n        int32_t bar_rec0 = ADD32(S32(RELOC_HI16(251, 0X18A0) << 16), (int16_t)RELOC_LO16(251, 0X18A0)); /* per-port records, 0x18 each */\n        int32_t bar_pfs0 = ADD32(S32(RELOC_HI16(251, 0X1918) << 16), (int16_t)RELOC_LO16(251, 0X1918)); /* per-port OSPfs, 0x68 each */\n        int32_t bar_port = ((int32_t)ctx->r16 - bar_pfs0) / 0x68; /* $s0 is this port OSPfs */\n        if (MEM_BU(0X16, (int32_t)(bar_rec0 + bar_port * 0x18)) & 0X1) { /* the port holds a Controller Pak */\n            MEM_W(0X0, ctx->r16) = MEM_W(0X0, ctx->r16) | 0X1; /* reinit status |= PFS_INITIALIZED */\n        }\n    } }'
 for f in "$RF"/*.c; do
     if grep -q 'RECOMP_FUNC void func_uvcont_rom_00401658(' "$f" && ! grep -q 'BAR FIX: rumble re-init keeps' "$f"; then
         awk -v fix="$rumble_reinit_fix" '
