@@ -12,7 +12,9 @@ static std::array<std::string, num_game_inputs> game_input_names = {
 };
 #undef DEFINE_INPUT
 
-constexpr std::array<std::string, num_game_inputs> get_default_game_input_descriptions() {
+// Not constexpr: Xcode 13's libc++ (Big Sur) has no constexpr std::string, and this only ever
+// initialises a static at startup.
+static std::array<std::string, num_game_inputs> get_default_game_input_descriptions() {
 #define DEFINE_INPUT(name, value, readable) "",
     std::array<std::string, num_game_inputs> descriptions = {
         DEFINE_ALL_INPUTS()

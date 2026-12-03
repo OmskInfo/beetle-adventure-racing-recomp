@@ -19,6 +19,7 @@ All of these are switched on only for macOS; Windows and Linux builds are unchan
 |---|---|---|---|
 | Standard headers are pre-included in every C++ file | `include/macos/macos_libcxx_prelude.h`, `CMakeLists.txt` | Xcode 13's libc++ (the newest on Big Sur) does not include them indirectly, and the vendored libraries rely on that | — |
 | The game-start wait uses a mutex and condition variable instead of `std::atomic::wait` | `lib/N64ModernRuntime/librecomp/src/recomp.cpp` | Xcode 13's libc++ marks `std::atomic::wait`/`notify_all` unavailable | — |
+| `get_default_game_input_descriptions` is no longer `constexpr` | `lib/RecompFrontend/recompinput/src/input_types.cpp` | Xcode 13's libc++ has no constexpr `std::string`; the function only initialises a static at startup | — |
 | `<cuchar>` is included only where it exists | `lib/N64ModernRuntime/librecomp/src/recomp.cpp` | Xcode 13's libc++ has no `<cuchar>`; the file uses nothing from it | — |
 | Five `string_view` lines and three `parse_file` calls changed in each vendored N64Recomp | `lib/N64Recomp`, `lib/N64ModernRuntime/N64Recomp` | Xcode 13's libc++ lacks the C++20 iterator-pair `string_view` constructor and `char8_t` support | — |
 | 21 fixes to plume's Metal backend, compiled from a build-tree copy | `cmake/macos-rt64-patches.cmake` | macOS 11 lacks APIs plume uses; state bugs lost depth testing; Intel drivers skip clear-only passes | `PLUME_NO_EMPTY_CLEAR_WORKAROUND=1` for the clear fix |
