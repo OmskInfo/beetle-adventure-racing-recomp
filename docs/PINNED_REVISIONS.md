@@ -38,6 +38,21 @@ means the working tree has drifted from the pin.
 | `lib/lunasvg` | `2872affa1027cad92a05408a7e6f2547efa7f364` | `v3.5.0-23-g2872aff` |
 | `lib/rt64` | `d01e8d2d65f5c50dc76dea05afc66d8beacc8339` | `heads/main` |
 
+### Files lost when the libraries were vendored (found 2026-12-03)
+
+Copying the submodules in as ordinary files applied **their own** `.gitignore` rules, so folders
+those rules exclude never reached this repository. Every vendored tree was compared, file by file,
+with the upstream commit it records (RT64 `d01e8d2` and the commits of its nested submodules,
+N64ModernRuntime `0a0c405`, N64Recomp `a940efa`). Apart from tests, docs and editor files, what is
+missing is:
+
+| Missing | Effect | Status |
+|---|---|---|
+| `lib/rt64/src/contrib/zstd/build/` (RT64 ignores `build/`) | configure failed on every platform: `add_subdirectory given source "src/contrib/zstd/build/cmake" which is not an existing directory` | **Restored** from zstd `0ff651d` (RT64's pin; the vendored `lib/` matches it) |
+| `lib/bar-decomp/tools/ido-static-recomp/ido/*/usr/bin/` and some `*.o` / `*.so` files (the decomp ignores `bin/`, this repo ignores `*.o`) | `make dependencies` fails | Fetched at build time by `scripts/decomp-elf-in-ubuntu.sh` from ido-static-recomp `d5aec59` (SGI's compiler binaries are not committed) |
+| RT64 `dxc/bin/x64/dxc.exe`, `dxcompiler.dll`, `dxil.dll`, `dxc/lib/x64/dxcompiler.lib`; `mupen64plus-win32-deps` `*.dll` / `*.lib` / `*.exe` | **Windows builds only**: the shader compiler and prebuilt Windows libraries are absent | Not restored yet |
+| SPIRV-Headers `*.grammar.json`, `spirv.json`; xxHash `cmake_unofficial/` | none: the build does not read them | — |
+
 ### Known discrepancy — N64Recomp
 
 `docs/STATUS.md` (inherited from upstream) states the verified recompiler checkout is
