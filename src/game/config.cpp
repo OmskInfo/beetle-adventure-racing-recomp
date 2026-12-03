@@ -11,6 +11,9 @@
 #include <string>
 
 #include "json/json.hpp"   // nlohmann::json (vendored by ultramodern; same header config.hpp uses)
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>   // _NSGetExecutablePath
+#endif
 
 #if defined(_WIN32)
 #   ifndef WIN32_LEAN_AND_MEAN
@@ -33,6 +36,21 @@ fs::path executable_dir() {
         return fs::current_path();
     }
     return fs::path(buf, buf + n).parent_path();
+#elif defined(__APPLE__)
+    // macOS has no /proc. _NSGetExecutablePath gives the path the program was started by, which may
+    // contain symlinks or "..", so canonicalize it.
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::string buf(size, '\0');
+    if (size == 0 || _NSGetExecutablePath(buf.data(), &size) != 0) {
+        return fs::current_path();
+    }
+    std::error_code ec;
+    fs::path p = fs::weakly_canonical(fs::path(buf.c_str()), ec);
+    if (ec) {
+        return fs::current_path();
+    }
+    return p.parent_path();
 #else
     std::error_code ec;
     fs::path p = fs::read_symlink("/proc/self/exe", ec);
@@ -89,6 +107,11 @@ fs::path compute_app_config_directory() {
 #if defined(_WIN32)
     if (const char* local = std::getenv("LOCALAPPDATA")) {
         return fs::path(local) / "beetle-adventure-racing-recomp";
+    }
+#elif defined(__APPLE__)
+    // The macOS convention, and the folder RecompFrontend's own file::get_app_folder_path() picks.
+    if (const char* home = std::getenv("HOME")) {
+        return fs::path(home) / "Library" / "Application Support" / "beetle-adventure-racing-recomp";
     }
 #else
     if (const char* xdg = std::getenv("XDG_CONFIG_HOME")) {

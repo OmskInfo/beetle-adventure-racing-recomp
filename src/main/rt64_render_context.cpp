@@ -218,6 +218,10 @@ RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::WindowHandle win
     RT64::Application::Core core{};
 #if defined(_WIN32)
     core.window = window_handle.window;
+#elif defined(__APPLE__)
+    // plume's Metal backend takes the NSWindow and the SDL Metal view (see create_window in main.cpp).
+    core.window.window = window_handle.window;
+    core.window.view   = window_handle.view;
 #else
     core.window = window_handle;
 #endif
@@ -260,6 +264,13 @@ RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::WindowHandle win
     const ultramodern::renderer::GraphicsConfig& cur = ultramodern::renderer::get_graphics_config();
     set_application_user_config(app.get(), cur);
     app->userConfig.developerMode = debug;
+#ifdef __APPLE__
+    // RT64's "idle work" submits a dummy compute dispatch about every millisecond from its own thread to
+    // stop some PC GPUs from downclocking. On an Intel Mac (Iris Plus, macOS 11) the driver crashed inside
+    // that dispatch while another RT64 thread created a command buffer -- found in the Tetrisphere macOS
+    // port. BAR_RT64_IDLE_WORK=1 turns it back on for comparison.
+    app->userConfig.idleWorkActive = std::getenv("BAR_RT64_IDLE_WORK") != nullptr;
+#endif
 
     switch (cur.api_option) {
         case ultramodern::renderer::GraphicsApi::D3D12:  app->userConfig.graphicsAPI = RT64::UserConfiguration::GraphicsAPI::D3D12;     break;

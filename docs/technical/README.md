@@ -57,6 +57,7 @@ follow-up commit. The mapping from work to document:
 | `patches/`, `patches.toml`, `scripts/build-patches.sh`, `tools/gen_reference_syms.py` | [07](07-codegen-fixups-and-patches.md) |
 | `src/main/overlay_bridge.cpp`, `register_overlays.cpp`, `hw_stubs.cpp`, `os_unimpl_stubs.cpp` | [04](04-static-recompilation.md) and [05](05-runtime-host.md) |
 | `src/main/main.cpp` callbacks, audio, input, `bar_input.cpp`, `bar_preempt.cpp` | [05](05-runtime-host.md) |
+| macOS host code (`__APPLE__` branches), `cmake/macos-rt64-patches.cmake`, `include/macos/` | [05](05-runtime-host.md), [06](06-graphics.md) and [`../BUILD_MACOS.md`](../BUILD_MACOS.md) |
 | `src/frontend/`, `assets/ui/`, `scripts/make-launcher-logo.py`, `scripts/patch-recompinput.py` | [05](05-runtime-host.md) |
 | `src/main/bar_frustum.cpp`, `rt64_render_context.cpp`, the RT64 fork's BAR-specific code | [06](06-graphics.md) |
 | `src/main/bar_inspector.cpp`, `lib/rt64/src/hle/rt64_bar_hud.*`, the HUD classes or `hud.json`'s format | [06](06-graphics.md) and [`../HUD-INSPECTOR.md`](../HUD-INSPECTOR.md) |

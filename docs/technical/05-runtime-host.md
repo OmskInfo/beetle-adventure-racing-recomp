@@ -506,6 +506,29 @@ those two settings change only across a restart. They still persist to `graphics
 effect on the next launch. Every other setting — refresh rate, aspect ratio, HUD ratio, window mode,
 HDR — applies live.
 
+## macOS host (experimental, `macos-port` branch)
+
+Build steps and the full change list are in [`../BUILD_MACOS.md`](../BUILD_MACOS.md). The host-side
+differences, all behind `__APPLE__`:
+
+* **Window.** `create_window` (`src/main/main.cpp`) makes the SDL window with `SDL_WINDOW_METAL` and
+  **without** `SDL_WINDOW_ALLOW_HIGHDPI`, then returns ultramodern's Apple `WindowHandle` as the
+  `NSWindow` (from `SDL_GetWindowWMInfo`) plus an `SDL_Metal_CreateView` view. RT64 builds plume with
+  `PLUME_APPLE_RETINA_ENABLED OFF`, so it sizes the drawable in points; in the Tetrisphere port a
+  high-DPI window shrank the fullscreen picture into a corner. `BAR_MAC_HIGHDPI=1` restores the flag.
+* **Controllers.** `SDL_HINT_JOYSTICK_HIDAPI` is set to `0` before `SDL_Init`. In the Tetrisphere
+  port a generic USB pad made macOS write past SDL's HIDAPI report buffer, crashing at random;
+  macOS's own controller support does not. `SDL_JOYSTICK_HIDAPI=1` overrides it.
+* **Main thread.** RT64's Metal setup reads window attributes with `dispatch_sync` onto the main
+  queue (`plume_apple.mm`). Tetrisphere deadlocked because it blocked the main thread during renderer
+  setup. Here `recomp::start` runs `ultramodern::preinit` on its game thread while the main thread
+  keeps calling `update_gfx`, which pumps SDL (and so the main run loop). **Inference, not yet
+  measured on a Mac:** that is enough to avoid the deadlock.
+* **Config folder.** `~/Library/Application Support/beetle-adventure-racing-recomp`, the same one
+  RecompFrontend's `file::get_app_folder_path()` picks; the executable's folder is found with
+  `_NSGetExecutablePath` for `portable.txt` (`src/game/config.cpp`).
+* **Crash backtrace.** The Linux signal handler in `src/main/bar_crash.cpp` also runs on macOS.
+
 ## The launcher, and what a port actually supplies
 
 Almost none of the launcher is this port's. recompui owns the menu, the native file dialog, the ROM

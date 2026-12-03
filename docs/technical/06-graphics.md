@@ -487,6 +487,35 @@ Negative, and worth keeping so nobody pays for them again:
 * Stretching every rectangle at least N % of the framebuffer width did nothing — BAR's backdrop
   strips (`320×3`, `320×6`, `160×6`, `160×12`) are not the sky.
 
+## macOS: Metal fixes carried over from the Tetrisphere port
+
+On macOS (`macos-port` branch) `cmake/macos-rt64-patches.cmake` compiles **build-tree copies** of
+`lib/rt64/src/contrib/plume/plume_metal.cpp` and `lib/rt64/src/render/rt64_raster_shader.cpp` with
+literal text replacements, so `lib/rt64` itself stays unmodified. Each replacement must find its
+original text or configuration fails with the patch's number. All 21 plume patches matched this
+RT64 unchanged on 2026-12-03 (dry run of the CMake string replacement against `lib/rt64`).
+
+They were found and measured on the Tetrisphere recomp on an Intel Mac (Iris Plus, macOS 11), not on
+this game. In short:
+
+* Argument-buffer Tier 2 only on macOS 13+ (it calls `gpuResourceID`); timestamp results read
+  without `mutableBytes`.
+* After a partial clear, the encoder's cached pipeline, depth state, bias, viewports and scissors are
+  forgotten, so the next draw rebinds them; without this, draws ran with no depth test.
+* Pipelines without depth bias get zeroed bias fields instead of uninitialized ones.
+* **Intel drivers stored no depth** for draws whose fragment shader has a second colour output and a
+  `discard` unless blending reads that output. 3D pipelines now always blend through it
+  (`SRC1_ALPHA` / `INV_SRC1_ALPHA` with the output at 1 when not alpha blending, which leaves colour
+  unchanged). `RT64_NO_DUAL_SOURCE_WORKAROUND=1` turns it off.
+* **Intel drivers skipped clear-only render passes**, leaving stale memory in the fullscreen bars;
+  clears are now done with a full-size draw. `PLUME_NO_EMPTY_CLEAR_WORKAROUND=1` turns it off.
+* Optional depth diagnostics print with `PLUME_DEBUG_DEPTH=1` (`include/macos/plume_depth_debug.h`).
+
+Separately, RT64's **idle work** (a dummy compute dispatch about every millisecond) is off on macOS
+in both render contexts -- `src/main/rt64_render_context.cpp` and RecompFrontend's, which is the one
+used when the launcher is built. The Intel driver crashed inside that dispatch.
+`BAR_RT64_IDLE_WORK=1` turns it back on.
+
 ## Open graphics items
 
 * A 6-pixel band of flat background colour along the very top of a race frame (framebuffer rows 0-1):

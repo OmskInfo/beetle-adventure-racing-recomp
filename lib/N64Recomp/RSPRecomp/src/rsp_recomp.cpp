@@ -12,6 +12,15 @@
 #include "fmt/ostream.h"
 #include <toml++/toml.hpp>
 
+// macOS 11 / Xcode 13: that libc++ lacks char8_t support, so toml++ offers no u8string_view
+// overload of parse_file. On macOS a path's native string is already UTF-8, so pass that instead.
+// Other platforms keep the original u8string() call.
+#if defined(__APPLE__)
+#define RECOMP_TOML_PATH(p) (p).string()
+#else
+#define RECOMP_TOML_PATH(p) (p).u8string()
+#endif
+
 using InstrId = rabbitizer::InstrId::UniqueId;
 using Cop0Reg = rabbitizer::Registers::Rsp::Cop0;
 constexpr size_t instr_size = sizeof(uint32_t);
@@ -677,7 +686,7 @@ bool read_config(const std::filesystem::path& config_path, RSPRecompilerConfig& 
     RSPRecompilerConfig ret{};
 
     try {
-        const toml::table config_data = toml::parse_file(config_path.u8string());
+        const toml::table config_data = toml::parse_file(RECOMP_TOML_PATH(config_path));
         std::filesystem::path basedir = std::filesystem::path{ config_path }.parent_path();
 
         std::optional<uint32_t> text_offset = config_data["text_offset"].value<uint32_t>();

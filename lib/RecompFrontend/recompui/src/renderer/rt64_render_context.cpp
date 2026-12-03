@@ -1,5 +1,6 @@
 #include <memory>
 #include <cstring>
+#include <cstdlib>
 #include <variant>
 #include <algorithm>
 
@@ -277,6 +278,13 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
     auto& cur_config = ultramodern::renderer::get_graphics_config();
     set_application_user_config(app.get(), cur_config);
     app->userConfig.developerMode = debug;
+#ifdef __APPLE__
+    // beetle-adventure-racing-recomp local change: RT64's "idle work" submits a dummy compute dispatch
+    // about every millisecond from its own thread to stop some PC GPUs from downclocking. On an Intel
+    // Mac (Iris Plus, macOS 11) the driver crashed inside that dispatch while another RT64 thread
+    // created a command buffer. BAR_RT64_IDLE_WORK=1 turns it back on for comparison.
+    app->userConfig.idleWorkActive = std::getenv("BAR_RT64_IDLE_WORK") != nullptr;
+#endif
     // Force gbi depth branches to prevent LODs from kicking in.
     app->enhancementConfig.f3dex.forceBranch = true;
     // Scale LODs based on the output resolution.

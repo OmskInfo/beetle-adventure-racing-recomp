@@ -48,10 +48,11 @@ static LONG WINAPI bar_crash_filter(EXCEPTION_POINTERS* ep) {
 void bar_install_crash_handler() {
     SetUnhandledExceptionFilter(bar_crash_filter);
 }
-#elif defined(__linux__)
-// Linux: a fatal-signal handler printing the faulting address and a backtrace. backtrace_symbols_fd
+#elif defined(__linux__) || defined(__APPLE__)
+// Linux and macOS: a fatal-signal handler printing the faulting address and a backtrace. backtrace_symbols_fd
 // writes "exe(function+0x..)" or "exe(+0x..)"; the offsets resolve to function and line with
 //     addr2line -f -C -e beetle-adventure-racing-recomp 0x<offset>
+// (on macOS backtrace_symbols_fd already prints symbol names; `atos -o <exe> <addr>` adds lines)
 // (or llvm-symbolizer). Only async-signal-tolerant calls in the handler, then the default action runs.
 #include <csignal>
 #include <cstdio>
@@ -81,4 +82,4 @@ void bar_install_crash_handler() {
         sigaction(sig, &action, nullptr);
     }
 }
-#endif // _WIN32 / __linux__
+#endif // _WIN32 / __linux__ || __APPLE__
