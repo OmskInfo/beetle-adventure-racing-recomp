@@ -550,6 +550,17 @@ differences, all behind `__APPLE__`:
   RecompFrontend's `file::get_app_folder_path()` picks; the executable's folder is found with
   `_NSGetExecutablePath` for `portable.txt` (`src/game/config.cpp`).
 * **Crash backtrace.** The Linux signal handler in `src/main/bar_crash.cpp` also runs on macOS.
+* **App bundle.** `scripts/macos-make-app.sh` packages a build as a personal `.app`; it needs no
+  code changes. The file placement follows from where the code looks, read from source:
+  recompui's `file::get_asset_path()` is `[NSBundle mainBundle].resourcePath + "/assets"`, and
+  `SDL_GetBasePath()` (the controller database) is also the Resources folder inside a bundle, while
+  for a bare executable both are the executable's folder. So the build folder puts `assets/` and
+  `gamecontrollerdb.txt` beside the executable, and the app puts them in `Contents/Resources`.
+  SDL2.framework goes in `Contents/MacOS/lib` for the `@executable_path/lib` rpath. The
+  `CFBundleExecutable` is a shell script that only redirects output to
+  `~/Library/Logs/beetle-adventure-racing-recomp/game.log`. The settings folder does not change:
+  `portable.txt` is looked for beside the executable and beside the `.app`, and neither has one.
+  Not yet run on a Mac when written.
 
 ## The launcher, and what a port actually supplies
 

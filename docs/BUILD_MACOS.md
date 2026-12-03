@@ -187,6 +187,31 @@ your pad shows `0`. If the first launch ran without a recognised pad, it saved t
 player 1. Assign the pad in the launcher's controls menu, or delete `input.json` from the settings
 folder so the next launch picks the pad up as player 1.
 
+## 8. Make an app (optional)
+
+To start the game from Launchpad, the Dock or the Applications folder instead of Terminal:
+
+```bash
+scripts/macos-make-app.sh --install
+```
+
+This creates `.local/Beetle Adventure Racing.app` from `build-macos` and copies it to
+`/Applications`. Run it again after each rebuild. Without `--install` it only creates the app in
+`.local`. `--build DIR` and `--output DIR` choose other folders.
+
+* Settings, saves and the cached ROM stay in `~/Library/Application Support/beetle-adventure-racing-recomp`,
+  the same folder the Terminal build uses, so replacing the app keeps them.
+* The game's output goes to `~/Library/Logs/beetle-adventure-racing-recomp/game.log` instead of a
+  Terminal window. That file is what to report if the app misbehaves.
+* Inside the app, the launcher's fonts and stylesheets are in `Contents/Resources/assets` and the
+  controller database in `Contents/Resources`, because recompui and SDL both look for their files in
+  the bundle's Resources folder when they run from an app.
+* The app is signed ad hoc for this Mac only. The first time, macOS may refuse to open it; then
+  Control-click it in Applications, choose **Open**, and confirm.
+
+The app contains game code recompiled from your ROM. Keep it for yourself; do not share or publish
+it. `.gitignore` excludes `.local/` and `*.app/` so it cannot be committed by accident.
+
 ## Reporting problems
 
 If the game crashes, it prints a backtrace. For more detail, run it in the debugger:
