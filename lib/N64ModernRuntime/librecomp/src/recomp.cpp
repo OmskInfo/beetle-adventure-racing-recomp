@@ -12,7 +12,10 @@
 #include <mutex>
 #include <array>
 #include <cinttypes>
+// Xcode 13 libc++ (Big Sur) has no <cuchar>; nothing from it is used here.
+#if __has_include(<cuchar>)
 #include <cuchar>
+#endif
 #include <charconv>
 
 #include "recomp.h"

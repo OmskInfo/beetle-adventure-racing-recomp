@@ -18,6 +18,7 @@ All of these are switched on only for macOS; Windows and Linux builds are unchan
 | Change | Where | Why | Turn it off |
 |---|---|---|---|
 | Standard headers are pre-included in every C++ file | `include/macos/macos_libcxx_prelude.h`, `CMakeLists.txt` | Xcode 13's libc++ (the newest on Big Sur) does not include them indirectly, and the vendored libraries rely on that | — |
+| `<cuchar>` is included only where it exists | `lib/N64ModernRuntime/librecomp/src/recomp.cpp` | Xcode 13's libc++ has no `<cuchar>`; the file uses nothing from it | — |
 | Five `string_view` lines and three `parse_file` calls changed in each vendored N64Recomp | `lib/N64Recomp`, `lib/N64ModernRuntime/N64Recomp` | Xcode 13's libc++ lacks the C++20 iterator-pair `string_view` constructor and `char8_t` support | — |
 | 21 fixes to plume's Metal backend, compiled from a build-tree copy | `cmake/macos-rt64-patches.cmake` | macOS 11 lacks APIs plume uses; state bugs lost depth testing; Intel drivers skip clear-only passes | `PLUME_NO_EMPTY_CLEAR_WORKAROUND=1` for the clear fix |
 | 3D draws always blend through the shader's second output | same file (`rt64_raster_shader.cpp` copy) | Intel Mac drivers otherwise store no depth for RT64's 3D draws, so hidden surfaces show through | `RT64_NO_DUAL_SOURCE_WORKAROUND=1` |
