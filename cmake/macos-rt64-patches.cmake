@@ -186,3 +186,9 @@ if(RT64_RASTER_PATCHED_INDEX EQUAL -1)
     message(FATAL_ERROR "Could not substitute the patched rt64_raster_shader.cpp")
 endif()
 set_property(TARGET rt64 PROPERTY SOURCES "${RT64_RASTER_SOURCES_LIST}")
+# The patched copy lives in the build tree, so its quoted includes ("rt64_raster_shader.h",
+# "rt64_descriptor_sets.h", "rt64_render_target.h") no longer resolve next to the original in
+# src/render. Put that folder on rt64's include path. (Blocksphere did this in a separate block of
+# its CMakeLists that was not carried over at first; the build failed with "'rt64_raster_shader.h'
+# file not found".)
+target_include_directories(rt64 PRIVATE "${RT64_ROOT}/src/render")
