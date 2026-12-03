@@ -40,6 +40,15 @@ window is already in that state. **Inference, not yet confirmed on the Mac:** th
 cause. If the margins still show noise in a correct fullscreen window, the next suspect is the Intel
 clear workaround (`PLUME_NO_EMPTY_CLEAR_WORKAROUND`, `docs/technical/06-graphics.md`).
 
+**Measured on the Mac after that change (same day):** a fresh launch in fullscreen is clean, so the
+SDL path fixed the startup case. Switching to windowed brings the garbage back, and it stays after
+switching back to fullscreen. In the fullscreen screenshot it covers a top-left rectangle roughly the
+size of the earlier window (about two-thirds of the screen width), with a green blocky band along its
+top; the game picture and HUD are correct outside it. `PLUME_NO_EMPTY_CLEAR_WORKAROUND=1` changes how
+much garbage there is but does not remove it, so the clear workaround is involved but is not the cause.
+Settings at the time: Resolution Original 2x, MSAA 4x, Aspect Expand, HUD Expand. Open; next
+measurements: resize in windowed mode only, Resolution Auto vs Original 2x, MSAA none.
+
 ---
 
 ## RESOLVED -- the boot splash was half widescreen, half 4:3
