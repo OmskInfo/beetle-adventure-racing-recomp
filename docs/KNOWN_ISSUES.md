@@ -74,6 +74,15 @@ this) turns only the UI's MSAA off. Also noted, unproven: plume's full-texture M
 pass with no draws (load, then resolve on store), the kind of pass the Intel driver already mishandled
 for clears. Workaround meanwhile: MSAA None.
 
+**Measured with `RECOMPUI_NO_MSAA=1` and game MSAA 4x:** resizing on the launcher screen stays clean;
+during a race it still corrupts. So both renderers' MSAA textures break the same way after a resize:
+the UI's (always window-sized) and the game's (with Aspect Expand, RT64 sizes its targets to the
+window's shape). MSAA textures created at startup work; ones recreated at a new size during the session
+do not. Read and found unremarkable: plume creates them as ordinary private textures with the same code
+both times (`MetalTexture::MetalTexture`). Reading has run out of leads; the next useful step is a Metal
+GPU frame capture on the Mac (Xcode 13) of one corrupted frame, to see whether the resolve's destination
+or the multisample source holds the garbage.
+
 ---
 
 ## RESOLVED -- the boot splash was half widescreen, half 4:3
