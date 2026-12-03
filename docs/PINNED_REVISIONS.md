@@ -52,6 +52,7 @@ missing is:
 | `lib/bar-decomp/tools/ido-static-recomp/ido/*/usr/bin/` and some `*.o` / `*.so` files (the decomp ignores `bin/`, this repo ignores `*.o`) | `make dependencies` fails | Fetched at build time by `scripts/decomp-elf-in-ubuntu.sh` from ido-static-recomp `d5aec59` (SGI's compiler binaries are not committed) |
 | RT64 `dxc/bin/x64/dxc.exe`, `dxcompiler.dll`, `dxil.dll`, `dxc/lib/x64/dxcompiler.lib`; `mupen64plus-win32-deps` `*.dll` / `*.lib` / `*.exe` | **Windows builds only**: the shader compiler and prebuilt Windows libraries are absent | Not restored yet |
 | SPIRV-Headers `*.grammar.json`, `spirv.json`; xxHash `cmake_unofficial/` | none: the build does not read them | — |
+| **Executable permission** on 156 files that are executable upstream, among them RT64's `dxc-macos` (x64 and arm64), arm64 `dxc-linux` and DXC's `.dylib` / `.so` libraries | macOS: every shader failed with `dxc-macos: Permission denied`. (x64 `dxc-linux` kept its bit, which is why Linux built.) | **Restored for the DXC binaries and libraries**; the rest are helper scripts the build never runs |
 
 ### Known discrepancy — N64Recomp
 
