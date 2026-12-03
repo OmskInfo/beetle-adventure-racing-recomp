@@ -68,7 +68,7 @@ static std::filesystem::path g_default_rom_path;
 #include <timeapi.h>                          // timeBeginPeriod (1ms timer resolution); links winmm
 #endif
 #ifdef __APPLE__
-#include <SDL_metal.h>                        // SDL_Metal_CreateView: the CAMetalLayer-backed NSView RT64 draws into
+#include <SDL_metal.h>                        // SDL_Metal_CreateView/GetLayer: the CAMetalLayer RT64 draws into
 #include <SDL_syswm.h>                        // SDL_GetWindowWMInfo -> the NSWindow (no X11 on macOS, so no `None` clash)
 #endif
 
@@ -315,9 +315,12 @@ static ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callba
     }
     return ultramodern::renderer::WindowHandle{ wm_info.info.win.window, GetCurrentThreadId() };
 #elif defined(__APPLE__)
-    // macOS: RT64's Metal backend (plume) takes the NSWindow plus the NSView whose CAMetalLayer it
-    // renders into. SDL_Metal_CreateView makes that view; it lives as long as the window, which this
-    // process never destroys before exit, so it is not stored for a later SDL_Metal_DestroyView.
+    // macOS: RT64's Metal backend (plume) takes the NSWindow plus the CAMetalLayer it renders into
+    // (RenderWindow::view is cast to CA::MetalLayer* and sent setDevice:). SDL_Metal_CreateView makes
+    // a layer-backed NSView and SDL_Metal_GetLayer returns its layer. Passing the NSView itself
+    // crashed at launch with "-[SDL_cocoametalview setDevice:]: unrecognized selector". The view lives
+    // as long as the window, which this process never destroys before exit, so it is not stored for a
+    // later SDL_Metal_DestroyView.
     SDL_MetalView metal_view = SDL_Metal_CreateView(g_window);
     if (metal_view == nullptr) {
         std::fprintf(stderr, "[beetle-adventure-racing-recomp] SDL_Metal_CreateView failed: %s\n", SDL_GetError());
@@ -329,7 +332,7 @@ static ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callba
         std::fprintf(stderr, "[beetle-adventure-racing-recomp] SDL_GetWindowWMInfo failed: %s\n", SDL_GetError());
         return {};
     }
-    return ultramodern::renderer::WindowHandle{ (void*)wm_info.info.cocoa.window, (void*)metal_view };
+    return ultramodern::renderer::WindowHandle{ (void*)wm_info.info.cocoa.window, SDL_Metal_GetLayer(metal_view) };
 #else
     // Linux/Android: WindowHandle is the SDL_Window* itself (RT64 derives the native handle from it).
     return g_window;

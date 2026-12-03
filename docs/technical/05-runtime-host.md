@@ -513,7 +513,10 @@ differences, all behind `__APPLE__`:
 
 * **Window.** `create_window` (`src/main/main.cpp`) makes the SDL window with `SDL_WINDOW_METAL` and
   **without** `SDL_WINDOW_ALLOW_HIGHDPI`, then returns ultramodern's Apple `WindowHandle` as the
-  `NSWindow` (from `SDL_GetWindowWMInfo`) plus an `SDL_Metal_CreateView` view. RT64 builds plume with
+  `NSWindow` (from `SDL_GetWindowWMInfo`) plus the `CAMetalLayer` of an `SDL_Metal_CreateView` view
+  (`SDL_Metal_GetLayer`). plume casts that pointer to a layer; the first macOS run passed the `NSView`
+  itself and aborted at swapchain creation with `-[SDL_cocoametalview setDevice:]: unrecognized
+  selector`. RT64 builds plume with
   `PLUME_APPLE_RETINA_ENABLED OFF`, so it sizes the drawable in points; in the Tetrisphere port a
   high-DPI window shrank the fullscreen picture into a corner. `BAR_MAC_HIGHDPI=1` restores the flag.
 * **Game-start wait.** librecomp's game thread blocks in `wait_for_game_started` until the launcher
