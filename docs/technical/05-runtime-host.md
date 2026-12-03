@@ -527,11 +527,18 @@ differences, all behind `__APPLE__`:
 * **Controllers.** `SDL_HINT_JOYSTICK_HIDAPI` is set to `0` before `SDL_Init`. In the Tetrisphere
   port a generic USB pad made macOS write past SDL's HIDAPI report buffer, crashing at random;
   macOS's own controller support does not. `SDL_JOYSTICK_HIDAPI=1` overrides it.
+* **Controller database.** Before either `SDL_Init` that can start the game-controller subsystem (the
+  first-run probe in `main` and `create_gfx`), `bar_set_controller_db_hint` points
+  `SDL_HINT_GAMECONTROLLERCONFIG_FILE` at `gamecontrollerdb.txt` beside the executable. The file is
+  SDL_GameControllerDB, pinned in `licenses/controller-db/provenance.json` (the same revision as the
+  Tetrisphere port). Measured on the first macOS run, without it: a "Generic USB Joystick" was listed
+  with `game_controller=0`, so `refresh_players` skipped it and the game did not respond to it. The
+  device log in `bar_frontend.cpp` now prints each pad's GUID, which is what SDL matches mappings on.
 * **Main thread.** RT64's Metal setup reads window attributes with `dispatch_sync` onto the main
   queue (`plume_apple.mm`). Tetrisphere deadlocked because it blocked the main thread during renderer
   setup. Here `recomp::start` runs `ultramodern::preinit` on its game thread while the main thread
-  keeps calling `update_gfx`, which pumps SDL (and so the main run loop). **Inference, not yet
-  measured on a Mac:** that is enough to avoid the deadlock.
+  keeps calling `update_gfx`, which pumps SDL (and so the main run loop). Measured on the first
+  macOS run (Intel Iris Plus, macOS 11.7): the launcher appeared and the game ran with no deadlock.
 * **Config folder.** `~/Library/Application Support/beetle-adventure-racing-recomp`, the same one
   RecompFrontend's `file::get_app_folder_path()` picks; the executable's folder is found with
   `_NSGetExecutablePath` for `portable.txt` (`src/game/config.cpp`).

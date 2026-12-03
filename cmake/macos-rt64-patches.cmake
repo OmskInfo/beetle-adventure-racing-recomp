@@ -134,7 +134,21 @@ set(PLUME_PATCH_OLD_21
     "            return;\n        }\n\n        checkActiveRenderEncoder();\n        endActiveRenderEncoder();\n    }")
 set(PLUME_PATCH_NEW_21
     "            return;\n        }\n\n        PLUME_HANDLE_PENDING_CLEARS()\n    }")
-foreach(PLUME_PATCH_INDEX 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21)
+# 22-23. Over-release in MetalShader (Beetle Adventure Racing port). functionName and debugName come
+# from NS::String::string(), which returns an autoreleased string the caller does not own, yet
+# ~MetalShader() and setName() send them release. When RT64 shut down at quit, the string was freed
+# and the RT64 Workload thread's autorelease pool released it again as the thread exited: SIGBUS in
+# objc_autoreleasePoolPop under _pthread_exit. Retaining each string makes the existing release
+# correct. MTLSTR("") is a constant string, for which retain and release do nothing.
+set(PLUME_PATCH_OLD_22
+    "this->functionName = (entryPointName != nullptr) ? NS::String::string(entryPointName, NS::UTF8StringEncoding) : MTLSTR(\"\");")
+set(PLUME_PATCH_NEW_22
+    "this->functionName = ((entryPointName != nullptr) ? NS::String::string(entryPointName, NS::UTF8StringEncoding) : MTLSTR(\"\"))->retain();")
+set(PLUME_PATCH_OLD_23
+    "debugName = NS::String::string(name.c_str(), NS::UTF8StringEncoding);")
+set(PLUME_PATCH_NEW_23
+    "debugName = NS::String::string(name.c_str(), NS::UTF8StringEncoding)->retain();")
+foreach(PLUME_PATCH_INDEX 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23)
     string(FIND "${PLUME_METAL_SOURCE}" "${PLUME_PATCH_OLD_${PLUME_PATCH_INDEX}}" PLUME_PATCH_AT)
     if(PLUME_PATCH_AT EQUAL -1)
         message(FATAL_ERROR "plume_metal.cpp no longer matches macOS compatibility patch ${PLUME_PATCH_INDEX}")

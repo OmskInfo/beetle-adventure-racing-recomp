@@ -214,6 +214,31 @@ static void bar_publish_devices() {
 }
 #endif
 
+#ifdef __APPLE__
+// Point SDL at the community controller database (SDL_GameControllerDB, pinned in
+// licenses/controller-db/provenance.json) that the build copies beside the executable. Without it SDL
+// only knows its built-in mappings, and a generic USB pad shows up as a joystick that is not a game
+// controller (game_controller=0 in the log), which the input code skips. The first macOS run hit
+// exactly that with a "Generic USB Joystick". SDL reads the hint when its game-controller subsystem
+// first starts, so this must precede SDL_Init. An SDL_GAMECONTROLLERCONFIG_FILE set in the
+// environment wins, because SDL_SetHint at normal priority does not override it.
+static void bar_set_controller_db_hint() {
+    char* base = SDL_GetBasePath();
+    if (base == nullptr) {
+        return;
+    }
+    const std::string db = std::string(base) + "gamecontrollerdb.txt";
+    SDL_free(base);
+    if (std::FILE* f = std::fopen(db.c_str(), "rb")) {
+        std::fclose(f);
+        SDL_SetHint(SDL_HINT_GAMECONTROLLERCONFIG_FILE, db.c_str());
+    } else {
+        std::fprintf(stderr, "[beetle-adventure-racing-recomp] no gamecontrollerdb.txt beside the executable; "
+                             "generic USB pads may not be recognised\n");
+    }
+}
+#endif
+
 static ultramodern::gfx_callbacks_t::gfx_data_t create_gfx() {
     SDL_SetMainReady();
     // Windows DPI awareness. SDL_WINDOW_ALLOW_HIGHDPI alone is not enough here: unless the PROCESS is
@@ -236,6 +261,7 @@ static ultramodern::gfx_callbacks_t::gfx_data_t create_gfx() {
     // at startup and quit. macOS's own controller support (IOKit / GameController) does not have the
     // problem. Must precede SDL_Init. SDL_JOYSTICK_HIDAPI=1 in the environment still overrides it.
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");
+    bar_set_controller_db_hint();
 #endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) != 0) {
         std::fprintf(stderr, "[beetle-adventure-racing-recomp] SDL_Init failed: %s\n", SDL_GetError());
@@ -1053,6 +1079,12 @@ int main(int argc, char** argv) {
         bar::input_config::InputConfig cfg = bar::input_config::load();   // writes keyboard default on first run
         if (first_run) {
             SDL_SetMainReady();
+#ifdef __APPLE__
+            // Same pre-init hints as create_gfx: this early init is the one that starts SDL's
+            // game-controller subsystem on a first run, so it decides which pads are recognised.
+            SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");
+            bar_set_controller_db_hint();
+#endif
             SDL_Init(SDL_INIT_GAMECONTROLLER);
             std::string guid, name;
             for (int i = 0; i < SDL_NumJoysticks(); i++) {

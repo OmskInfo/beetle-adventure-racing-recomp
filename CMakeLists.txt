@@ -352,6 +352,14 @@ if (APPLE)
         message(WARNING "SDL2.framework not found; using the SDL2 found at ${SDL2_DIR}. "
             "The build will depend on that installation.")
     endif()
+
+    # The community controller database main.cpp points SDL at (SDL_HINT_GAMECONTROLLERCONFIG_FILE),
+    # so generic USB pads are recognised as game controllers. Pinned in licenses/controller-db/.
+    add_custom_command(TARGET beetle-adventure-racing-recomp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/assets/controllers/gamecontrollerdb.txt"
+            "$<TARGET_FILE_DIR:beetle-adventure-racing-recomp>/gamecontrollerdb.txt"
+        VERBATIM)
 endif()
 
 # ---- Link the runtime + generated code ----

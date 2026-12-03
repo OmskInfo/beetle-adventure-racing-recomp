@@ -492,11 +492,20 @@ Negative, and worth keeping so nobody pays for them again:
 On macOS (`macos-port` branch) `cmake/macos-rt64-patches.cmake` compiles **build-tree copies** of
 `lib/rt64/src/contrib/plume/plume_metal.cpp` and `lib/rt64/src/render/rt64_raster_shader.cpp` with
 literal text replacements, so `lib/rt64` itself stays unmodified. Each replacement must find its
-original text or configuration fails with the patch's number. All 21 plume patches matched this
-RT64 unchanged on 2026-12-03 (dry run of the CMake string replacement against `lib/rt64`).
+original text or configuration fails with the patch's number. All 21 plume patches carried over
+from Tetrisphere matched this RT64 unchanged on 2026-12-03 (dry run of the CMake string replacement
+against `lib/rt64`), as did patches 22 and 23 below.
 
-They were found and measured on the Tetrisphere recomp on an Intel Mac (Iris Plus, macOS 11), not on
-this game. In short:
+Patches 22 and 23 were found on this game. `MetalShader` stores `functionName` and `debugName` from
+`NS::String::string()`, which returns an autoreleased string the caller does not own, yet
+`~MetalShader()` and `setName()` release them. On the first macOS run, quitting crashed with SIGBUS in
+`objc_autoreleasePoolPop` under `_pthread_exit` on the **RT64 Workload** thread: `Application::end()`
+had freed the shader strings, and the thread's autorelease pool released them again as the thread
+exited. The patches retain both strings so the existing releases are balanced. Not yet re-run on
+the Mac at the time of writing.
+
+Patches 1-21 were found and measured on the Tetrisphere recomp on an Intel Mac (Iris Plus, macOS 11),
+not on this game. In short:
 
 * Argument-buffer Tier 2 only on macOS 13+ (it calls `gpuResourceID`); timestamp results read
   without `mutableBytes`.
