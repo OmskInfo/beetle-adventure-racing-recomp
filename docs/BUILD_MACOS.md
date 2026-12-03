@@ -112,16 +112,28 @@ This builds `N64Recomp` and `RSPRecomp` and copies them to the repository root.
 ## 4. Build the decomp's ELF
 
 The recompiler reads a symbol-rich ELF that the decomp (`lib/bar-decomp`) builds from your ROM with
-`make recomp`. **This is the step least likely to work first time on Big Sur.** The decomp's
-Makefile supports macOS (it switches to `gmake` and the macOS IDO compiler), but it needs GNU make,
-coreutils, MIPS binutils and Python packages, and its README covers macOS only through Homebrew.
-Work through this step together with Claude Code, with the Mac attached to the session.
+`make recomp`. The decomp builds **only on Ubuntu 22.04 or newer**: its Makefile uses GNU `sed -i`
+and `sha1sum`, a Linux MIPS binutils, and Linux builds of its own tools. So on a Mac this step runs
+in an Ubuntu 24.04 **Docker** container, with this folder shared into it. The ROM, the decomp's build
+output and the ELF all stay in this folder on your Mac.
 
-When it has finished, copy the ELF in:
+1. Install **Docker Desktop** for Intel Macs. Current releases need a newer macOS, so on Big Sur you
+   need an older release from Docker's release notes page; pick the newest one that lists macOS 11.
+   Start it and wait until it says it is running.
 
-```bash
-DECOMP_DIR="$PWD/lib/bar-decomp" scripts/fetch-elf.sh
-```
+2. Run, with the path to your ROM:
+
+   ```bash
+   scripts/macos-build-elf.sh /path/to/your/rom.z64
+   ```
+
+   It checks the ROM's SHA-1, copies it to `lib/bar-decomp/baserom.us.z64`, then in the container
+   installs the decomp's dependencies, builds its tools, splits the ROM and builds the ELF into
+   `elf/recomp.elf`. The first run downloads Ubuntu and packages and takes a while.
+
+The vendored decomp is missing a few of the IDO compiler's files (its own `.gitignore` excludes
+`bin/` folders, and this repo's excludes `*.o`). `scripts/decomp-elf-in-ubuntu.sh` fetches just those
+from the `decompals/ido-static-recomp` commit the decomp pins, without overwriting anything.
 
 ## 5. Recompile the game to C
 
