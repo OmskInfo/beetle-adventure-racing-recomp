@@ -21,8 +21,8 @@ bookkeeping was already corrupted, so the destructor that crashed is probably th
 (inference).
 
 Mitigation: on macOS, `main` ends with `std::_Exit` after `recomp::start` returns, so static destructors
-do not run. By then the game, render, VI, RSP-task and saving threads are joined. Not yet run on the Mac
-at the time of writing. Whether the damage also affects play is unknown. Next, if it matters: run with
+do not run. By then the game, render, VI, RSP-task and saving threads are joined. Measured on the Mac
+the same day: quitting no longer crashes. Whether the damage also affects play is unknown. Next, if it matters: run with
 `MallocScribble=1 MallocGuardEdges=1` or Address Sanitizer on the Mac to catch the write that damages
 the heap.
 
