@@ -14,7 +14,9 @@ Set-Location (Join-Path $PSScriptRoot "..")
 
 Write-Host ">> Building N64Recomp + RSPRecomp (Release)..."
 cmake -S lib/N64Recomp -B lib/N64Recomp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build lib/N64Recomp/build --config Release
+# Only the two tools this port runs. N64Recomp's other targets (RecompModTool, RecompModMerger, ...)
+# are for mods, are never used here, and do not compile with Xcode 13's libc++ on macOS 11.
+cmake --build lib/N64Recomp/build --config Release --target N64Recomp RSPRecomp
 
 Write-Host ">> Copying recompiler executables to repo root..."
 Get-ChildItem -Path lib/N64Recomp/build -Recurse -Include N64Recomp.exe,RSPRecomp.exe |
