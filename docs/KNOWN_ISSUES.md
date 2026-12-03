@@ -46,8 +46,13 @@ switching back to fullscreen. In the fullscreen screenshot it covers a top-left 
 size of the earlier window (about two-thirds of the screen width), with a green blocky band along its
 top; the game picture and HUD are correct outside it. `PLUME_NO_EMPTY_CLEAR_WORKAROUND=1` changes how
 much garbage there is but does not remove it, so the clear workaround is involved but is not the cause.
-Settings at the time: Resolution Original 2x, MSAA 4x, Aspect Expand, HUD Expand. Open; next
-measurements: resize in windowed mode only, Resolution Auto vs Original 2x, MSAA none.
+Settings at the time: Resolution Original 2x, MSAA 4x, Aspect Expand, HUD Expand.
+
+Next measurement: dragging the window corner in windowed mode, with no fullscreen switch at all, also
+produced it, and the race picture and HUD themselves were broken into blocks, not just an overlay. So
+any resize triggers it. Cause found by reading plume: on the Tier 1 argument-buffer path, updates to an
+existing descriptor set were written into the most recently created set (patches 29-30,
+`docs/technical/06-graphics.md`). Fix not yet run on the Mac at the time of writing.
 
 ---
 

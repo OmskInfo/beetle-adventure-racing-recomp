@@ -181,7 +181,24 @@ set(PLUME_PATCH_OLD_28
     "preferredDevice = device;")
 set(PLUME_PATCH_NEW_28
     "preferredDevice = device->retain();")
-foreach(PLUME_PATCH_INDEX 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28)
+# 29-30. Tier 1 argument buffers (this Mac: macOS 11, so patch 1 keeps Tier 2 off). All descriptor
+# sets with one layout share the layout's MTL::ArgumentEncoder, and an argument encoder writes into the
+# buffer it was last pointed at. plume called setArgumentBuffer only in MetalDescriptorSet's constructor,
+# so updating an existing set later (RT64 and the launcher UI rebind their window-sized textures after
+# every resize) wrote the new texture into the most recently created set, and the intended set kept
+# pointing at the freed old texture. Measured on the Mac: after any window resize, the race picture
+# and the UI showed noise and blocks of recycled memory that never went away. Tier 2 writes the buffer
+# directly, which is why upstream (Apple Silicon, macOS 13+) never hits this. 29 points the encoder at
+# this set's buffer before every write; 30 takes the same lock in the constructor.
+set(PLUME_PATCH_OLD_29
+    "            // For Tier 2, get pointer to argument buffer for direct writes\n            uint8_t *bufferPtr = nullptr;\n            if (device->useArgumentBuffersTier2) {\n                bufferPtr = static_cast<uint8_t*>(argumentBuffer.mtl->contents()) + argumentBuffer.offset;\n            }\n\n            switch (dtype) {")
+set(PLUME_PATCH_NEW_29
+    "            // For Tier 2, get pointer to argument buffer for direct writes\n            uint8_t *bufferPtr = nullptr;\n            if (device->useArgumentBuffersTier2) {\n                bufferPtr = static_cast<uint8_t*>(argumentBuffer.mtl->contents()) + argumentBuffer.offset;\n            }\n\n            std::unique_lock<std::mutex> plumeEncoderLock(plumeArgumentEncoderMutex(), std::defer_lock);\n            if (!device->useArgumentBuffersTier2) {\n                plumeEncoderLock.lock();\n                argumentBuffer.argumentEncoder->setArgumentBuffer(argumentBuffer.mtl, argumentBuffer.offset);\n            }\n\n            switch (dtype) {")
+set(PLUME_PATCH_OLD_30
+    "        if (!device->useArgumentBuffersTier2) {\n            argumentBuffer.argumentEncoder->setArgumentBuffer(argumentBuffer.mtl, argumentBuffer.offset);\n        }\n\n        bindImmutableSamplers();")
+set(PLUME_PATCH_NEW_30
+    "        {\n            std::unique_lock<std::mutex> plumeEncoderLock(plumeArgumentEncoderMutex(), std::defer_lock);\n            if (!device->useArgumentBuffersTier2) {\n                plumeEncoderLock.lock();\n                argumentBuffer.argumentEncoder->setArgumentBuffer(argumentBuffer.mtl, argumentBuffer.offset);\n            }\n\n            bindImmutableSamplers();\n        }")
+foreach(PLUME_PATCH_INDEX 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30)
     string(FIND "${PLUME_METAL_SOURCE}" "${PLUME_PATCH_OLD_${PLUME_PATCH_INDEX}}" PLUME_PATCH_AT)
     if(PLUME_PATCH_AT EQUAL -1)
         message(FATAL_ERROR "plume_metal.cpp no longer matches macOS compatibility patch ${PLUME_PATCH_INDEX}")

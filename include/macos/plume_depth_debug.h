@@ -279,6 +279,16 @@ static bool plumeEmptyClearWorkaround() {
     return enabled;
 }
 
+// Tier 1 argument buffers (macOS before 13, see patch 1): every descriptor set with the same layout
+// shares that layout's MTL::ArgumentEncoder, which writes into whichever buffer it was last pointed at
+// with setArgumentBuffer. plume pointed it only when a set was created, so a later update to an older
+// set was written into the newest set instead (patches 29-30 in cmake/macos-rt64-patches.cmake). Sets
+// are created and updated from more than one thread, so pointing and writing hold this lock.
+static std::mutex &plumeArgumentEncoderMutex() {
+    static std::mutex mutex;
+    return mutex;
+}
+
 #define PLUME_HANDLE_PENDING_CLEARS()                                                                 \
     const auto plumeSavedClears = pendingClears;                                                      \
     checkActiveRenderEncoder();                                                                       \

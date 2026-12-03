@@ -494,9 +494,9 @@ On macOS (`macos-port` branch) `cmake/macos-rt64-patches.cmake` compiles **build
 literal text replacements, so `lib/rt64` itself stays unmodified. Each replacement must find its
 original text or configuration fails with the patch's number. All 21 plume patches carried over
 from Tetrisphere matched this RT64 unchanged on 2026-12-03 (dry run of the CMake string replacement
-against `lib/rt64`), as did patches 22-28 below.
+against `lib/rt64`), as did patches 22-30 below.
 
-Patches 22-28 were found on this game. `MetalShader` stores `functionName` and `debugName` from
+Patches 22-30 were found on this game. `MetalShader` stores `functionName` and `debugName` from
 `NS::String::string()`, which returns an autoreleased string the caller does not own, yet
 `~MetalShader()` and `setName()` release them. On the first macOS run, quitting crashed with SIGBUS in
 `objc_autoreleasePoolPop` under `_pthread_exit` on the **RT64 Workload** thread: `Application::end()`
@@ -514,6 +514,20 @@ them. The first three are created every frame on the Workload thread, which has 
 drains during play, so each freed object stayed in that pool until the thread exited. That explains why
 the crash only appeared at quit. The plume render and compute encoders already retained right after
 creation, so the retains follow plume's own pattern. Not yet re-run on the Mac at the time of writing.
+
+**Patches 29-30, descriptor updates after a resize.** With Tier 2 off (patch 1; macOS 11 here), plume
+writes descriptors through `MTL::ArgumentEncoder`, and every descriptor set of one layout shares that
+layout's encoder. An argument encoder writes into the buffer last passed to `setArgumentBuffer`, which
+plume called only in `MetalDescriptorSet`'s constructor. RT64 and the launcher UI create their sets at
+startup and only rewrite them when window-sized textures are recreated, so the bug stayed hidden until a
+resize. Then each update went into the most recently created set, and the set it was meant for kept the
+freed texture. Measured on the Mac: after any window resize, including dragging the corner in windowed
+mode, the race picture, HUD and menus showed noise and blocks of recycled memory that never cleared, and
+fullscreen started clean only on a fresh launch. Patch 29 points the encoder at the set's own buffer
+before every write and patch 30 does the same in the constructor, both under one lock
+(`plumeArgumentEncoderMutex`, `include/macos/plume_depth_debug.h`), since sets are written from more than
+one thread. Tier 2 writes the buffer directly, so upstream on Apple Silicon (macOS 13+) never takes this
+path. Not yet re-run on the Mac at the time of writing.
 
 Patches 1-21 were found and measured on the Tetrisphere recomp on an Intel Mac (Iris Plus, macOS 11),
 not on this game. In short:
