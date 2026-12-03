@@ -21,6 +21,12 @@
 #include "ultramodern/config.hpp"
 #include "ultramodern/renderer_context.hpp"
 
+#ifdef __APPLE__
+// Defined in src/main/main.cpp: applies fullscreen through SDL on the main thread (RT64's macOS
+// setFullScreen only toggles and loses track of the window's state).
+void bar_mac_request_fullscreen(bool fullscreen);
+#endif
+
 // Cross-TU signals consumed by main.cpp's deferred start_game().
 // g_bar_renderer_ready: RT64 finished setup. g_bar_vi_ticked: the renderer has presented at least
 // one frame (update_screen), which means the VI thread has ticked and seeded a dummy OSViMode — so
@@ -305,7 +311,11 @@ RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::WindowHandle win
         return;
     }
 
+#ifdef __APPLE__
+    bar_mac_request_fullscreen(cur.wm_option == ultramodern::renderer::WindowMode::Fullscreen);   // see src/main/main.cpp
+#else
     app->setFullScreen(cur.wm_option == ultramodern::renderer::WindowMode::Fullscreen);
+#endif
 
     // Snapshot the render-target settings RT64 actually configured (setup may have downgraded MSAA to
     // None if the device doesn't support the requested sample count — line ~340). These are re-asserted
@@ -412,7 +422,11 @@ bool RT64Context::update_config(const ultramodern::renderer::GraphicsConfig& old
         return false;
     }
     if (new_config.wm_option != old_config.wm_option) {
+#ifdef __APPLE__
+        bar_mac_request_fullscreen(new_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);   // see src/main/main.cpp
+#else
         app->setFullScreen(new_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);
+#endif
     }
     set_application_user_config(app.get(), new_config);
     // Defer MSAA + resolution to the next launch (see the m_live_* members): re-assert the live

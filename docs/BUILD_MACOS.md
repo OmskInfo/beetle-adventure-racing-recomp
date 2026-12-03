@@ -27,6 +27,8 @@ All of these are switched on only for macOS; Windows and Linux builds are unchan
 | RT64 "idle work" is off | `src/main/rt64_render_context.cpp`, `lib/RecompFrontend/.../rt64_render_context.cpp` | the Intel driver crashed in that background dispatch | `BAR_RT64_IDLE_WORK=1` |
 | The window is not high-DPI | `src/main/main.cpp` | RT64 sizes its Metal output in points; a high-DPI window shrank the fullscreen picture into a corner | `BAR_MAC_HIGHDPI=1` |
 | SDL loads the community controller database (SDL_GameControllerDB), copied beside the executable | `assets/controllers/gamecontrollerdb.txt`, `src/main/main.cpp`, `CMakeLists.txt` | without it a generic USB pad is a joystick SDL has no layout for, and the game ignores it | point `SDL_GAMECONTROLLERCONFIG_FILE` at another file |
+| Fullscreen is switched through SDL on the main thread, not RT64's `setFullScreen` | `src/main/main.cpp`, both `rt64_render_context.cpp` | RT64's macOS path only toggles and loses track of the window's state; later launches came up distorted | — |
+| The process ends with `_Exit` after the runtime has shut down | `src/main/main.cpp` | a static destructor crashed inside `free()` at exit; all threads, saving included, are already joined | — |
 | SDL's HIDAPI controller drivers are off | `src/main/main.cpp` | with a generic USB pad, macOS wrote past an SDL buffer and crashed at random | `SDL_JOYSTICK_HIDAPI=1` |
 | Settings and saves live in `~/Library/Application Support/beetle-adventure-racing-recomp` | `src/game/config.cpp` | the macOS convention; RecompFrontend uses the same folder | put a `portable.txt` beside the executable |
 | A crash prints a backtrace | `src/main/bar_crash.cpp` | same handler as Linux | — |

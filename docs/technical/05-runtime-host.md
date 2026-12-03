@@ -524,6 +524,13 @@ differences, all behind `__APPLE__`:
   `std::atomic<GameStatus>::wait`/`notify_all`, which Xcode 13's libc++ marks unavailable. On Apple,
   `lib/N64ModernRuntime/librecomp/src/recomp.cpp` does the same through a mutex and condition
   variable; the store happens before the notifier takes the mutex, so a wake-up cannot be lost.
+* **Fullscreen.** RT64's macOS `setFullScreen` only toggles the `NSWindow` and never records the new
+  state. Both render contexts call `bar_mac_request_fullscreen` instead, and `update_gfx` applies it on
+  the main thread with `SDL_SetWindowFullscreen(..., SDL_WINDOW_FULLSCREEN_DESKTOP)`, skipping it when
+  the window is already in the wanted state. See `docs/KNOWN_ISSUES.md` for the symptom.
+* **Exit.** `main` ends with `std::_Exit` after `recomp::start` returns, skipping static destructors:
+  one of them crashed inside `free()` (`docs/KNOWN_ISSUES.md`). Every runtime thread, the saving
+  thread included, is joined by then.
 * **Controllers.** `SDL_HINT_JOYSTICK_HIDAPI` is set to `0` before `SDL_Init`. In the Tetrisphere
   port a generic USB pad made macOS write past SDL's HIDAPI report buffer, crashing at random;
   macOS's own controller support does not. `SDL_JOYSTICK_HIDAPI=1` overrides it.

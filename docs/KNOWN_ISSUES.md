@@ -5,6 +5,43 @@ Add the negative results, not just the leads — they are the expensive part.
 
 ---
 
+## OPEN (mitigated, cause UNKNOWN) -- macOS: the heap is damaged by the time the process exits
+
+**Status (2026-12-03, Intel Iris Plus, macOS 11.7, `macos-port`):** after the RT64 shutdown crashes
+were fixed (plume patches 22-28, `docs/technical/06-graphics.md`), quitting still crashed, this time on
+the main thread inside `exit()`: `free_tiny` -> `tiny_free_list_remove_ptr` (SIGSEGV at `0x18`), called
+from `$_0::~$_0()` under `__cxa_finalize_ranges`.
+
+`$_0` is clang's name for an unnamed type at file scope. Nothing in this repo or its runtime keeps a
+lambda object at file scope (searched); the matches are unnamed `static struct { ... } name;` globals.
+In a clang/libc++ build of the same sources, `$_0::~$_0()` exists in `ultramodern`'s `events.cpp`,
+`timer.cpp` and `extensions.cpp`, `librecomp`'s `pi.cpp`, and in `recompui`/`recompinput` files, so the
+report alone does not say which one. A crash inside `free()`'s free-list code means the allocator's
+bookkeeping was already corrupted, so the destructor that crashed is probably the victim, not the cause
+(inference).
+
+Mitigation: on macOS, `main` ends with `std::_Exit` after `recomp::start` returns, so static destructors
+do not run. By then the game, render, VI, RSP-task and saving threads are joined. Not yet run on the Mac
+at the time of writing. Whether the damage also affects play is unknown. Next, if it matters: run with
+`MallocScribble=1 MallocGuardEdges=1` or Address Sanitizer on the Mac to catch the write that damages
+the heap.
+
+## OPEN -- macOS: fullscreen picture distorted, with noise in the side margins
+
+**Status (2026-12-03):** fullscreen looked right on the first launch only. Later launches showed the
+race picture stretched across the screen between black bars, with stale image data (noise and pieces of
+earlier frames) in the left/right margins. RT64's macOS `ApplicationWindow::setFullScreen` only calls
+`-[NSWindow toggleFullScreen:]` and never updates its `fullScreen` flag, so after the first request it
+toggles from a state it no longer knows. The first launch defaults to fullscreen (no `graphics.json`),
+so every launch makes such a request. Change made: on macOS both render contexts now ask
+`bar_mac_request_fullscreen` (`src/main/main.cpp`), which applies the wanted state with
+`SDL_SetWindowFullscreen(..., SDL_WINDOW_FULLSCREEN_DESKTOP)` on the main thread and does nothing if the
+window is already in that state. **Inference, not yet confirmed on the Mac:** that the toggle was the
+cause. If the margins still show noise in a correct fullscreen window, the next suspect is the Intel
+clear workaround (`PLUME_NO_EMPTY_CLEAR_WORKAROUND`, `docs/technical/06-graphics.md`).
+
+---
+
 ## RESOLVED -- the boot splash was half widescreen, half 4:3
 
 Reported by Daniel 2026-09-20: during the boot logo sequence, the **Volkswagen** splash between the

@@ -16,6 +16,12 @@
 #include "recompui/config.h"
 #include "concurrentqueue.h"
 
+#ifdef __APPLE__
+// Defined in src/main/main.cpp: applies fullscreen through SDL on the main thread (RT64's macOS
+// setFullScreen only toggles and loses track of the window's state).
+void bar_mac_request_fullscreen(bool fullscreen);
+#endif
+
 using namespace recompui;
 
 static RT64::UserConfiguration::Antialiasing device_max_msaa = RT64::UserConfiguration::Antialiasing::None;
@@ -322,7 +328,11 @@ renderer::RT64Context::RT64Context(uint8_t* rdram, ultramodern::renderer::Window
     }
 
     // Set the application's fullscreen state.
+#ifdef __APPLE__
+    bar_mac_request_fullscreen(cur_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);   // see src/main/main.cpp
+#else
     app->setFullScreen(cur_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);
+#endif
 
     // Check if the selected device actually supports MSAA sample positions and MSAA for for the formats that will be used
     // and downgrade the configuration accordingly.
@@ -380,7 +390,11 @@ bool renderer::RT64Context::update_config(const ultramodern::renderer::GraphicsC
     }
 
     if (new_config.wm_option != old_config.wm_option) {
+#ifdef __APPLE__
+        bar_mac_request_fullscreen(new_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);   // see src/main/main.cpp
+#else
         app->setFullScreen(new_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);
+#endif
     }
 
     set_application_user_config(app.get(), new_config);

@@ -369,10 +369,47 @@ static ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callba
 // called from, because this is the callback that runs on the thread owning the window.
 static void bar_update_window_focus();
 
+#ifdef __APPLE__
+// Fullscreen on macOS goes through SDL on this (main) thread instead of RT64's setFullScreen. RT64's
+// macOS path only calls -[NSWindow toggleFullScreen:] and never records the new state, so after the
+// first request its idea of the window no longer matched the window. Seen on the first macOS runs:
+// fullscreen worked on the very first launch and then came up wrong, with a distorted picture and
+// garbage in the side margins. The render contexts (src/main and RecompFrontend's) call
+// bar_mac_request_fullscreen with the state they want; update_gfx applies it here, skipping it when
+// the window is already in that state, so repeated or startup-time requests cannot flip it back.
+static std::atomic<int> g_mac_fullscreen_request{-1};
+
+void bar_mac_request_fullscreen(bool fullscreen) {
+    g_mac_fullscreen_request.store(fullscreen ? 1 : 0);
+}
+
+static void bar_mac_apply_fullscreen_request() {
+    const int want = g_mac_fullscreen_request.exchange(-1);
+    if (want < 0) {
+        return;
+    }
+    if (g_window == nullptr) {
+        g_mac_fullscreen_request.store(want);   // the window does not exist yet; try next frame
+        return;
+    }
+    const Uint32 desktop = SDL_WINDOW_FULLSCREEN_DESKTOP;
+    const bool is_fullscreen = (SDL_GetWindowFlags(g_window) & desktop) == desktop;
+    if (is_fullscreen == (want == 1)) {
+        return;
+    }
+    if (SDL_SetWindowFullscreen(g_window, want == 1 ? desktop : 0) != 0) {
+        std::fprintf(stderr, "[beetle-adventure-racing-recomp] SDL_SetWindowFullscreen failed: %s\n", SDL_GetError());
+    }
+}
+#endif
+
 static void update_gfx(ultramodern::gfx_callbacks_t::gfx_data_t /*data*/) {
     // First statement in the callback, so a stall anywhere below -- including inside the pump itself
     // -- stops the counter and the watchdog times the wedge from the start of the frame that wedged.
     bar::watchdog::heartbeat();
+#ifdef __APPLE__
+    bar_mac_apply_fullscreen_request();
+#endif
 #ifdef BEETLE_ENABLE_FRONTEND
     // recompinput owns the SDL queue and must be its ONLY poller -- a second loop would race it and
     // each would swallow events the other needed. It is pumped here rather than from input_poll
@@ -1273,5 +1310,17 @@ int main(int argc, char** argv) {
     // Blocks until the game exits.
     recomp::start(config);
     bar_stop_preempt_timer();
+#ifdef __APPLE__
+    // Skip static destructors on macOS. On the first macOS runs, once the RT64 shutdown crashes were
+    // fixed, exit() still crashed inside free() while destroying a file-scope unnamed struct
+    // ("$_0::~$_0()" in the report; the runtime keeps state such as events.cpp's events_context and
+    // pi.cpp's save_context in such structs). A crash inside free() at that point means the heap was
+    // already damaged; which object damaged it is not yet known (docs/KNOWN_ISSUES.md). Nothing is
+    // lost by skipping them: recomp::start has already joined the game, render, VI, RSP-task and
+    // saving threads, so saves are on disk, and settings are written when they change.
+    std::fflush(nullptr);
+    std::_Exit(EXIT_SUCCESS);
+#else
     return EXIT_SUCCESS;
+#endif
 }
